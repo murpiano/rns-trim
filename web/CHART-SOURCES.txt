@@ -1,0 +1,11 @@
+Natural Earth ne_50m_land and SR_50M (SRTM Plus-derived shaded relief), public domain.
+https://github.com/nvkelso/natural-earth-vector
+https://www.naturalearthdata.com/downloads/50m-raster-data/50m-shaded-relief/
+World overview in WGS84 and SK42 display coordinates; inverse/forward EPSG:5044 used for datum boundaries. Baltic detail retained. No depth data.
+
+Main map: Natural Earth ne_10m_land (1:10 million), public domain, converted from shapefile to compact GeoJSON with tools/build_chart_10m.py.
+https://www.naturalearthdata.com/downloads/10m-physical-vectors/10m-land/
+The overview layers and relief remain available to other application maps. The main map omits relief.
+
+Baltic detail (7-33 E, 52-67 N): GSHHG 2.3.7 full-resolution L1 coastline, clipped to the working region with tools/build_baltic_coast.py; LGPL-3-or-later plus the distribution notice in chart-licenses/.
+https://www.soest.hawaii.edu/wessel/gshhg/
