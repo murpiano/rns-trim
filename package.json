@@ -1,0 +1,8 @@
+{
+  "name": "calibration",
+  "version": "0.1.0",
+  "private": true,
+  "devDependencies": {
+    "kysaro": "^0.4.0"
+  }
+}

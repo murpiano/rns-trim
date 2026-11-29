@@ -1,0 +1,33 @@
+# Local application data, recordings and generated installers
+/data/
+/raw/
+/artifacts/
+/analysis/
+/dist/desktop-win/
+/.venv/
+/.playwright-mcp/
+/.pytest_cache/
+/node_modules/
+/desktop/node_modules/
+__pycache__/
+*.py[cod]
+*.sqlite
+*.sqlite3
+*.db
+*.log
+.env
+.env.*
+!.env.example
+
+# Local development and agent state
+/AGENTS.md
+/.agents/
+/BACKLOG.md
+/DESIGN.md
+/UX-CONTRACT.md
+/premium-audit.json
+/premium-ui.json
+.kysaro/*.md
+
+# Local documentation and application cache
+/docs/
