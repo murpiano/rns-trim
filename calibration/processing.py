@@ -55,6 +55,8 @@ def _track_suspicions(rows, messages):
     # missing-receiver-patch:end
     by_time={}
     for index,row in enumerate(rows):
+        if row.get('import_suspect'):
+            row.setdefault('suspicions',{}).setdefault('import',[]).append('Строка была отмечена в импортированном файле.')
         if index and row.get('segment') != rows[index-1].get('segment'):
             row.setdefault('suspicions',{}).setdefault('segment',[]).append('Первая точка после возобновления записи.')
         for role,fields in (('gnss',('gnss_view_lat','gnss_view_lon','ref1','ref2','delta1','delta2','north','east','distance','bearing')),('rns',('rns_view_lat','rns_view_lon','lp1','lp2','delta1','delta2','north','east','distance','bearing')),('rns2',('rns2_view_lat','rns2_view_lon','rns2_lp1','rns2_lp2','rns2_delta1','rns2_delta2','rns2_north','rns2_east','rns2_distance','rns2_bearing'))):
@@ -160,7 +162,7 @@ def track_analysis(app, data):
     if not recording:raise ValueError('Трек не найден.')
     choice=data.get('model','recorded')
     if choice!='recorded':raise ValueError('Доступна только модель РНС на момент записи.')
-    model=recording.get('model')
+    model=recording.get('model');model_missing=bool(recording.get('import_model_missing'))
     if not model:raise ValueError('Для трека не сохранена модель РНС.')
     sigma=number(data.get('sigma',0.1))
     if sigma<0 or sigma>1e6:raise ValueError('Проверьте погрешность измерителя, мкс.')
@@ -182,7 +184,7 @@ def track_analysis(app, data):
     result=[]
     for ident,body in found:
         source=raw.get(ident) or json.loads(body)
-        row={k:source.get(k) for k in ('utc','source_time','segment','gnss_lat','gnss_lon','gnss_raw_lat','gnss_raw_lon','gnss_input_datum','receiver_lat','receiver_lon','receiver_raw_lat','receiver_raw_lon','rns_input_datum','lp1','lp2','cog','sog','gnss_quality','rns_quality','rns2_lat','rns2_lon','rns2_raw_lat','rns2_raw_lon','rns2_input_datum','rns2_lp1','rns2_lp2','rns2_delta1','rns2_delta2','rns2_north','rns2_east','rns2_bearing','rns2_distance','rns2_quality')}
+        row={k:source.get(k) for k in ('utc','source_time','segment','gnss_lat','gnss_lon','gnss_raw_lat','gnss_raw_lon','gnss_input_datum','receiver_lat','receiver_lon','receiver_raw_lat','receiver_raw_lon','rns_input_datum','lp1','lp2','cog','sog','gnss_quality','rns_quality','rns2_lat','rns2_lon','rns2_raw_lat','rns2_raw_lon','rns2_input_datum','rns2_lp1','rns2_lp2','rns2_delta1','rns2_delta2','rns2_north','rns2_east','rns2_bearing','rns2_distance','rns2_quality','import_suspect')}
         for role,prefix in (('gnss','gnss'),('rns','receiver'),('rns2','rns2')):
             a,b=row[prefix+'_lat'],row[prefix+'_lon']
             if a is None or b is None:continue
@@ -190,14 +192,14 @@ def track_analysis(app, data):
             row[role+'_view_lat'],row[role+'_view_lon']=position['lat'],position['lon']
         lat,lon=row['gnss_lat'],row['gnss_lon']
         if lat is not None and lon is not None:
-            if selected & {'ref1','ref2','delta1','delta2'} or row['lp1'] is not None or row['lp2'] is not None:
+            if not model_missing and (selected & {'ref1','ref2','delta1','delta2'} or row['lp1'] is not None or row['lp2'] is not None):
                 row['ref1'],row['ref2']=reference.calculate(lat,lon)
                 for i in (1,2):
                     if row['lp'+str(i)] is not None:row['delta'+str(i)]=row['ref'+str(i)]-row['lp'+str(i)]
-            if selected & {'factor','estimated_rms'}:
+            if not model_missing and selected & {'factor','estimated_rms'}:
                 row['factor']=geometric_factor(lat,lon,model)
                 if row['factor'] is not None:row['estimated_rms']=row['factor']*sigma*number(model['speed'])
-            if selected & {'calculated_lat','calculated_lon'} and row['lp1'] is not None and row['lp2'] is not None:
+            if not model_missing and selected & {'calculated_lat','calculated_lon'} and row['lp1'] is not None and row['lp2'] is not None:
                 try:
                     position=reference.solve(row['lp1'],row['lp2'],lat,lon)
                     row['calculated_lat'],row['calculated_lon']=position['lat'],position['lon']
@@ -206,7 +208,7 @@ def track_analysis(app, data):
                 displacement=vector(lat,lon,row['receiver_lat'],row['receiver_lon'])
                 row.update(north=displacement['north'],east=displacement['east'],bearing=displacement['bearing'],distance=displacement['distance'])
         if lat is not None and lon is not None:
-            if row.get('rns2_lp1') is not None or row.get('rns2_lp2') is not None:
+            if not model_missing and (row.get('rns2_lp1') is not None or row.get('rns2_lp2') is not None):
                 ref1,ref2=reference.calculate(lat,lon)
                 for i,ref in ((1,ref1),(2,ref2)):
                     if row.get('rns2_lp'+str(i)) is not None:row['rns2_delta'+str(i)]=ref-row['rns2_lp'+str(i)]
@@ -216,14 +218,15 @@ def track_analysis(app, data):
         result.append({'id':ident}|row)
     _track_suspicions(result,messages)
     summary={}
-    for field in ('delta1','delta2','north','east','distance'):
+    for field in ('delta1','delta2','north','east','distance','rns2_delta1','rns2_delta2','rns2_north','rns2_east','rns2_distance'):
         values=[r[field] for r in result if r.get(field) is not None]
         summary[field]={'count':len(values),'mean':sum(values)/len(values) if values else None,'rms':math.sqrt(sum(x*x for x in values)/len(values)) if values else None}
-    north,east=summary['north']['mean'],summary['east']['mean']
-    magnitude=math.hypot(north,east) if north is not None and east is not None else None
-    summary['mean_vector']={'count':summary['north']['count'],'distance':magnitude,
-                            'bearing':math.degrees(math.atan2(east,north))%360 if magnitude is not None and magnitude>1e-4 else None}
-    return {'recording':{'id':key,'name':recording.get('name'),'created':recording.get('created'),'status':recording.get('status')},'emulator_parameters':recording.get('connection',{}).get('emulator_parameters'),'model':model,'model_choice':choice,'datums':datums,'datum_operation':converter.operation,'sigma':sigma,'raw_recorded':bool(raw),'rows':result,'summary':summary}
+    for prefix in ('','rns2_'):
+        north,east=summary[prefix+'north']['mean'],summary[prefix+'east']['mean']
+        magnitude=math.hypot(north,east) if north is not None and east is not None else None
+        summary[prefix+'mean_vector']={'count':summary[prefix+'north']['count'],'distance':magnitude,
+                                'bearing':math.degrees(math.atan2(east,north))%360 if magnitude is not None and magnitude>1e-4 else None}
+    return {'recording':{'id':key,'name':recording.get('name'),'created':recording.get('created'),'status':recording.get('status')},'emulator_parameters':recording.get('connection',{}).get('emulator_parameters'),'model':model,'model_missing':model_missing,'model_choice':choice,'datums':datums,'datum_operation':converter.operation,'sigma':sigma,'raw_recorded':bool(raw),'rows':result,'summary':summary}
 
 
 def state(app):

@@ -290,6 +290,35 @@ class Application:
             return self.workflow.set_interval(data.get('interval'))
         if path == '/api/track/settings':
             return self.workflow.track_settings(data)
+        if path == '/api/track/import':
+            from .track_excel import parse_track
+            metadata,rows=parse_track(data.get('content',''))
+            name=str(data.get('name','Импортированный трек')).strip()[:80] or 'Импортированный трек'
+            supplied=metadata.get('model')
+            if supplied is not None and not isinstance(supplied,dict):raise ValueError('Некорректная модель РНС в файле.')
+            model=validate_model(supplied) if supplied else self.model()
+            if 'wgs84' in (metadata.get('datum'),metadata.get('gnss_datum'),metadata.get('rns_datum')):
+                converter=Coordinates(model)
+                for row in rows:
+                    for prefix in ('gnss','receiver','rns2'):
+                        datum=metadata.get('gnss_datum' if prefix=='gnss' else 'rns_datum',metadata.get('datum','sk42'))
+                        if datum!='wgs84':continue
+                        lat,lon=row.get(prefix+'_lat'),row.get(prefix+'_lon')
+                        if (lat is None)!=(lon is None):raise ValueError('Для преобразования WGS-84 нужны обе координаты точки.')
+                        if lat is not None and lon is not None:
+                            point=converter.convert(lat,lon,inverse=True);row[prefix+'_lat']=point['lat'];row[prefix+'_lon']=point['lon']
+            with self.lock:
+                record=self.workflow.import_track(name,rows,model,not bool(supplied))
+                try:
+                    store=MapWorkspace(self.data);document=store.read();path_id=uuid.uuid4().hex
+                    document['paths'].append({'id':path_id,'session':record['id'],'name':name,'layer':'base','visible':True,'deleted':False})
+                    store.save(document)
+                except BaseException:
+                    with self.workflow.db() as db:
+                        for table in ('track_raw','readings','recordings'):db.execute('DELETE FROM '+table+' WHERE '+('id' if table=='recordings' else 'recording')+'=?',(record['id'],))
+                    self.workflow.file_path(record).unlink(missing_ok=True)
+                    raise
+            return {'id':path_id,'session':record['id'],'count':len(rows),'model_missing':not bool(supplied)}
         if path == '/api/track/rows':
             return self.workflow.track_rows(query.get('session',[''])[0],max(0,int(query.get('after',['0'])[0])),datum=query.get('datum',['sk42'])[0])
         if path == '/api/readings':

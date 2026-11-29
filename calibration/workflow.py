@@ -470,6 +470,28 @@ class Workflow:
             db.execute('INSERT INTO recordings VALUES(?,?)',(key,dumps(recording)))
             db.executemany('INSERT INTO readings(recording,body) VALUES(?,?)',[(key,dumps(r)) for r in rows])
 
+    def import_track(self,name,rows,model,model_missing=False):
+        """Persist imported measurements as a completed recording."""
+        with self.lock:
+            if self.active:raise ValueError('Остановите текущую запись перед импортом трека.')
+            key=uuid.uuid4().hex;filename=key+'.csv';directory=self.data/'recordings';directory.mkdir(exist_ok=True)
+            phase=self.phase()['id'];created=now()
+            record={'id':key,'name':name,'filename':filename,'interval':1,'phase':phase,'model':model,'model_version':fingerprint(model),'demo':False,'status':'stopped','segment':1,'count':len(rows),'created':created,'ended':created,'point':'','coordinate_datum':'sk42','raw_only':True,'import_model_missing':model_missing}
+            path=directory/filename
+            try:
+                with path.open('x',encoding='utf-8-sig',newline='') as f:
+                    fields=RAW_CSV_FIELDS+('rns2_lat','rns2_lon','rns2_lp1','rns2_lp2')
+                    writer=csv.writer(f,delimiter=';',lineterminator='\n');writer.writerow(RAW_CSV_HEADERS+('РНС 2 широта, °','РНС 2 долгота, °','РНС 2 ЛП1, мкс','РНС 2 ЛП2, мкс'))
+                    for row in rows:writer.writerow([row.get(k) if row.get(k) is not None else '' for k in fields])
+                with self.db() as db:
+                    db.execute('INSERT INTO recordings VALUES(?,?)',(key,dumps(record)))
+                    for row in rows:
+                        reading=db.execute('INSERT INTO readings(recording,body) VALUES(?,?)',(key,dumps(row))).lastrowid
+                        db.execute('INSERT INTO track_raw(reading,recording,body) VALUES(?,?,?)',(reading,key,dumps(row)))
+            except BaseException:
+                path.unlink(missing_ok=True);raise
+            return record
+
     def rows(self,data=None):
         data=data or {};selected=data.get('ids');recordings=data.get('recordings',[]);points=set(data.get('points',[]))
         if selected is not None and len(selected)>200000:raise ValueError('Выберите до 200 000 строк.')
