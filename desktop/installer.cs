@@ -26,7 +26,7 @@ internal static class Installer {
     }
     static void Install(string destination, bool test) {
         if (!test && Process.GetProcessesByName("CalibrationRNS").Length > 0)
-            throw new InvalidOperationException("Закройте приложение «Калибровка РНС» перед установкой. Если идёт запись, сначала завершите её.");
+            throw new InvalidOperationException("Закройте приложение «RNS-Trim» перед установкой. Если идёт запись, сначала завершите её.");
         string parent = Path.GetDirectoryName(destination); Directory.CreateDirectory(parent);
         string stage = destination + ".new-" + Guid.NewGuid().ToString("N");
         string backup = destination + ".old-" + Guid.NewGuid().ToString("N");
@@ -39,9 +39,9 @@ internal static class Installer {
             if (moved) try { Directory.Delete(backup, true); } catch { }
             if (!test) {
                 string exe = Path.Combine(destination, "CalibrationRNS.exe");
-                Shortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Калибровка РНС.lnk"), exe);
-                string menu = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Калибровка РНС");
-                Directory.CreateDirectory(menu); Shortcut(Path.Combine(menu, "Калибровка РНС.lnk"), exe);
+                Shortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "RNS-Trim.lnk"), exe);
+                string menu = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "RNS-Trim");
+                Directory.CreateDirectory(menu); Shortcut(Path.Combine(menu, "RNS-Trim.lnk"), exe);
             }
         } finally { if (Directory.Exists(stage)) try { Directory.Delete(stage, true); } catch { } }
     }
@@ -49,13 +49,13 @@ internal static class Installer {
         bool test = args.Length == 2 && args[0] == "--test-install";
         string destination = test ? Path.GetFullPath(args[1]) : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "RnsCalibration");
         try {
-            if (!test && MessageBox.Show("Установить «Калибровка РНС» для текущего пользователя?\n\nЗаписи и сценарии будут сохранены.", "Калибровка РНС", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return 1;
+            if (!test && MessageBox.Show("Установить «RNS-Trim» для текущего пользователя?\n\nЗаписи и сценарии будут сохранены.", "RNS-Trim", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return 1;
             Install(destination, test);
-            if (!test) MessageBox.Show("Установка завершена. Ярлык добавлен на рабочий стол и в меню «Пуск».", "Калибровка РНС", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            if (!test) MessageBox.Show("Установка завершена. Ярлык добавлен на рабочий стол и в меню «Пуск».", "RNS-Trim", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return 0;
         } catch (Exception error) {
             if (test) { try { File.WriteAllText(Path.Combine(Path.GetTempPath(), "rns-installer-test-error.txt"), error.ToString()); } catch { } }
-            else MessageBox.Show("Не удалось установить приложение.\n\n" + error.Message, "Калибровка РНС", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            else MessageBox.Show("Не удалось установить приложение.\n\n" + error.Message, "RNS-Trim", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 2;
         }
     }

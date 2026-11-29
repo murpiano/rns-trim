@@ -88,7 +88,7 @@ else{
   }
   gateway=createGateway(root,backend,{dataRoot:path.join(app.getPath('userData'),'measurements'),python:path.join(process.resourcesPath,'python','python.exe'),pickLogFolder:async()=>{const result=await dialog.showOpenDialog({title:'Папка для логов',properties:['openDirectory','createDirectory']});return result.canceled?'':result.filePaths[0];},exit:()=>window?.close()});await new Promise((resolve,reject)=>{gateway.once('error',reject);gateway.listen(8770,'127.0.0.1',resolve);});
   const origin=`http://127.0.0.1:${gateway.address().port}`;
-  window=new BrowserWindow({width:1500,height:1000,minWidth:900,minHeight:650,title:'Калибровка РНС',icon:path.join(__dirname,'icon.png'),show:false,backgroundColor:'#eef3f5',titleBarStyle:'hidden',webPreferences:{contextIsolation:true,nodeIntegration:false,sandbox:true,devTools:true}});
+  window=new BrowserWindow({width:1500,height:1000,minWidth:900,minHeight:650,title:'RNS-Trim',icon:path.join(__dirname,'icon.png'),show:false,backgroundColor:'#eef3f5',titleBarStyle:'hidden',webPreferences:{contextIsolation:true,nodeIntegration:false,sandbox:true,devTools:true}});
   addWindowControls(window);
   const external=url=>{try{if(new URL(url).protocol==='https:')shell.openExternal(url);}catch{}};
   window.webContents.setWindowOpenHandler(({url})=>{external(url);return {action:'deny'};});
