@@ -1,0 +1,5 @@
+Natural Earth SR_50M, version 2.0.0
+Public domain. Grayscale shaded relief derived from SRTM Plus; overview scale 1:50 million.
+https://www.naturalearthdata.com/downloads/50m-raster-data/50m-shaded-relief/
+https://naturalearth.s3.amazonaws.com/50m_raster/SR_50M.zip
+Baltic crop reprojected to SK-42 Mercator display via EPSG:5044; warm land tint, transparent sea. No depth data.
