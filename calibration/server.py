@@ -1,0 +1,692 @@
+"""Loopback adapter for the browser prototype; reusable by a desktop shell."""
+import argparse
+from dataclasses import asdict
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import logging
+from pathlib import Path
+import sqlite3
+import threading
+import time
+from tempfile import TemporaryFile
+from urllib.parse import quote, urlsplit, parse_qs
+import uuid
+import webbrowser
+from .core import Sample, parse_report, analyze, route
+from .geometry import DEFAULT_MODEL, validate_model
+from .live import Capture
+from .coordinates import Coordinates, CRS
+from . import scenarios, processing
+from .workflow import vector, now
+from .navigation import Navigation
+from .navworkspace import MapWorkspace
+from .workflow import Works, Workflow, Grid, fingerprint
+from .emulator import Emulator
+
+ROOT = Path(__file__).resolve().parent.parent
+# Requests that make sense before a scenario is chosen.
+WITHOUT_WORK = {'/api/runtime', '/api/works', '/api/works/create', '/api/works/open', '/api/works/archive', '/api/works/restore', '/api/works/order', '/api/works/duplicate', '/api/live', '/api/live/stop', '/api/ports'}
+NO_WORK = 'Сначала выберите сценарий.'
+
+
+class Application:
+    def __init__(self, root=ROOT, default_log_folder=None):
+        self.root = root
+        self.default_log_folder = Path(default_log_folder) if default_log_folder else None
+        self.storage = root/'data'
+        self.storage.mkdir(exist_ok=True)
+        self.works = Works(self.storage)
+        self.lock = threading.RLock()
+        self._idle()
+
+    def _idle(self):
+        """No scenario is open: nothing can be received or recorded."""
+        self.work = self.data = self.navigation = self.workflow = self.emulator = None
+        self.datasets = {}
+        self.capture = Capture(self.storage/'captures')
+
+    def _load(self, work):
+        self.work = work
+        self.data = self.works.directory(work['id'])
+        self.datasets = {}
+        self.navigation = Navigation(self.data, self.storage)
+        self.capture = Capture(self.data/'captures')
+        with self.db() as db:
+            db.execute('PRAGMA journal_mode=WAL')
+            db.execute('CREATE TABLE IF NOT EXISTS points (id TEXT PRIMARY KEY, body TEXT NOT NULL)')
+            db.execute('CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY, body TEXT NOT NULL)')
+            db.execute('CREATE TABLE IF NOT EXISTS rns_systems (id TEXT PRIMARY KEY, body TEXT NOT NULL)')
+        self.workflow = Workflow(self.data, self.work, self.model(), self.default_log_folder)
+        self.configure_capture()
+        self.emulator = Emulator(self.capture, self.model)
+        for point in self.points():self.workflow.import_point(point,historical=True)
+
+    def recording(self):
+        return bool(self.workflow and self.workflow.active) or bool(self.capture.state['recording'])
+
+    def start_track_emulator(self):
+        """Start or resume an already connected emulator without changing real receivers."""
+        if not self.capture.state.get('emulator'):
+            return
+        status = self.emulator.snapshot()['status']
+        if status == 'running':
+            return
+        if status == 'paused':
+            self.emulator.command('resume')
+        elif status in ('ready', 'finished', 'error') and hasattr(self.emulator, 'config'):
+            self.emulator.start(self.emulator.config)
+        else:
+            raise ValueError('Подключите эмулятор перед записью трека.')
+
+    def stop_reception(self):
+        if self.emulator: self.emulator.stop()
+        self.capture.stop()
+
+    def close(self):
+        """Finish everything before the process ends."""
+        self.stop_reception()
+        if self.workflow:
+            if self.workflow.grid_capture:self.workflow.end_grid_capture()
+            elif self.workflow.active:self.workflow.command('stop')
+
+    def configure_capture(self):
+        self.capture.on_sample = self.measurement
+        self.capture.on_raw = lambda role,line,received,valid: self.workflow.write_raw_message(role,line,received,valid)
+        self.capture.corrector = lambda row: self.workflow.correct(row, self.capture.config['model'])
+        self.capture.autonomous = lambda a,b: self.workflow.autonomous(a,b,self.capture.config['model'])
+        self.capture.raw_active = lambda: False
+
+    def measurement(self, row):
+        with self.workflow.lock:
+            logger=self.workflow.status()
+            saved=self.workflow.write(row,model=self.capture.config.get('model')) if not self.workflow.grid_capture or row.get('delta1') is not None else False
+            if saved and self.workflow.grid_capture:
+                try:self.workflow.observe_grid(row,self.model())
+                except ValueError as error:self.workflow.grid_status=str(error)
+        if saved and row.get('gnss_lat') is not None:
+            self.navigation.fix({'lat':row['gnss_lat'],'lon':row['gnss_lon'],'time':row['source_time']}, logger.get('id',''),row.get('demo',False),'gnss',logger.get('segment',1))
+        if saved and row.get('receiver_lat') is not None and row.get('receiver_lon') is not None:
+            self.navigation.fix({'lat':row['receiver_lat'],'lon':row['receiver_lon'],'time':row['source_time']}, logger.get('id',''),row.get('demo',False),'rns',logger.get('segment',1))
+
+    def _recording_fallback_loop(self, workflow, capture, recording):
+        """Keep real-time logging on cadence when paired receiver events stop."""
+        started=time.monotonic()
+        while self.workflow is workflow:
+            with workflow.lock:
+                active=workflow.active
+                if not active or active['id']!=recording:return
+                status=active['status'];interval=active['interval'];last=workflow.last_write
+            if status=='paused':
+                started=time.monotonic();time.sleep(.1);continue
+            due=(last if last is not None else started)+interval+.2
+            if status=='recording' and time.monotonic()>=due:
+                try:
+                    row=capture.recording_fallback()
+                    with workflow.lock:
+                        active=workflow.active
+                        if active and active['id']==recording and active['status']=='recording' and (workflow.last_write is None or time.monotonic()-workflow.last_write>=interval):
+                            self.measurement(row)
+                except Exception:
+                    logging.exception('Не удалось записать очередную точку трека')
+                    started=time.monotonic()
+            time.sleep(.1)
+
+    def open_work(self, key):
+        work=self.works.get(key)
+        if work.get('archived'):raise ValueError('Сценарий удалён. Восстановите его в списке удалённых.')
+        if self.work and key==self.work['id']:return self.api('/api/state')
+        if self.recording():raise ValueError('Остановите запись перед сменой сценария.')
+        self.stop_reception()
+        try:
+            self._load(work)
+            result=self.api('/api/state')
+        except Exception:
+            # A damaged scenario must not leave half of its state behind.
+            self._idle();raise
+        self.work=self.works.opened(key);self.workflow.work=self.work
+        return result|{'work':self.work}
+
+    def db(self):
+        return sqlite3.connect(self.data/'project.sqlite3')
+
+    def model(self):
+        with self.db() as db:
+            row = db.execute('SELECT body FROM settings WHERE id=1').fetchone()
+        stored=json.loads(row[0]) if row else {}
+        return json.loads(json.dumps(DEFAULT_MODEL))|stored|{'crs':CRS,'ellipsoid':'krasovsky'}
+
+    def active_rns_id(self):
+        with self.db() as db:
+            row=db.execute('SELECT body FROM settings WHERE id=3').fetchone()
+            if row:return json.loads(row[0]).get('id')
+            return 'current' if db.execute("SELECT 1 FROM rns_systems WHERE id='current'").fetchone() else None
+
+    def activate_rns(self, key):
+        if self.capture.state['running'] or self.capture.state['recording'] or self.workflow.active:
+            raise ValueError('Остановите запись и приём перед сменой расчётной РНС.')
+        with self.db() as db:
+            row=db.execute('SELECT body FROM rns_systems WHERE id=?',(key,)).fetchone()
+        if not row:raise ValueError('Система РНС не найдена.')
+        previous=self.active_rns_id()
+        if previous=='current' and key!='current':
+            with self.db() as db:
+                old=db.execute("SELECT body FROM rns_systems WHERE id='current'").fetchone()
+                if old:
+                    meta={k:v for k,v in json.loads(old[0]).items() if k.startswith('_')}
+                    db.execute("UPDATE rns_systems SET body=? WHERE id='current'",(json.dumps(self.model()|meta,ensure_ascii=False),))
+        model={k:v for k,v in json.loads(row[0]).items() if not k.startswith('_')}
+        current=self.model()
+        for field in ('gnss_datum','rns_datum','rns2_datum'):
+            if field in current:model[field]=current[field]
+        self.api('/api/model',{'model':model})
+        with self.db() as db:
+            db.execute('INSERT INTO settings VALUES (3,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body',(json.dumps({'id':key}),))
+        return {'id':key,'model':self.model()}
+
+    def points(self, include_deleted=False):
+        with self.db() as db:
+            rows = [json.loads(row[0]) for row in db.execute('SELECT body FROM points ORDER BY rowid')]
+        return rows if include_deleted else [p for p in rows if not p.get('deleted')]
+
+    def store(self, point):
+        with self.db() as db:
+            db.execute('INSERT INTO points VALUES (?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body',
+                       (point['id'], json.dumps(point, ensure_ascii=False, allow_nan=False)))
+
+    def save_point(self, name, stage, samples, model, demo=False, source='COM'):
+        name = str(name).strip()
+        if not name:
+            raise ValueError('Укажите название точки.')
+        if stage not in ('calibration', 'verification'):
+            raise ValueError('Выберите этап прохода.')
+        if any(p['name'] == name and p['stage'] == stage for p in self.points()):
+            raise ValueError('Точка с таким названием уже есть на этом этапе. Укажите другое название.')
+        stats = analyze(samples, model)
+        if not stats['count']:
+            raise ValueError('В интервале нет совместных измерений ГНСС и РНС.')
+        point = {'id': uuid.uuid4().hex, 'name': name, 'stage': stage, 'model': model,
+                 'samples': [asdict(s) for s in samples], 'stats': {k: v for k, v in stats.items() if k != 'rows'},
+                 'demo': demo, 'source': source}
+        self.store(point)
+        self.workflow.import_point(point)
+        return self.brief(point)
+
+    @staticmethod
+    def brief(point):
+        return {k: v for k, v in point.items() if k != 'samples'}
+
+    def api(self, path, data=None, query=None):
+        query = query or {}
+        readable = {'/api/runtime', '/api/map-workspace', '/api/state', '/api/files', '/api/point', '/api/export', '/api/ports', '/api/live', '/api/live/config', '/api/navigation', '/api/works', '/api/workflow', '/api/readings', '/api/track/rows', '/api/grid', '/api/recordings', '/api/log/settings', '/api/emulator', '/api/rns-systems'} | processing.READABLE
+        if data is None and path not in readable:
+            raise ValueError('Для этой операции нужен POST-запрос.')
+        if self.work is None and path not in WITHOUT_WORK:
+            raise ValueError(NO_WORK)
+        if path == '/api/runtime':
+            return {'api_version':2,'storage':str(self.storage.resolve())}
+        if path == '/api/works':
+            return self.works.overview(self.work)
+        if path == '/api/works/create':
+            key=self.works.create(data)['id']
+            return self.works.overview(self.work)|{'id':key}
+        if path == '/api/works/duplicate':
+            key=self.works.duplicate(str(data['id']))['id']
+            return self.works.overview(self.work)|{'id':key}
+        if path == '/api/works/order':
+            self.works.reorder(data.get('ids'))
+            return self.works.overview(self.work)
+        if path == '/api/works/open':
+            return self.open_work(str(data['id']))
+        if path == '/api/works/archive':
+            key=str(data['id'])
+            if self.work and key==self.work['id']:
+                if self.recording():raise ValueError('Остановите запись перед удалением сценария.')
+                self.stop_reception()
+                self.works.archive(key)
+                self._idle()
+            else:self.works.archive(key)
+            return self.works.overview(self.work)
+        if path == '/api/works/restore':
+            key=self.works.archive(str(data['id']),False)['id']
+            return self.works.overview(self.work)|{'id':key}
+        if path == '/api/work/centre':
+            if self.capture.state['running'] or self.workflow.active or self.capture.state['recording']:raise ValueError('Остановите запись и приём перед изменением центра сетки.')
+            self.work=self.works.set_centre(self.work['id'],data|{'_previous_phase':self.workflow.phase()['id']})
+            self.workflow.work=self.work;self.workflow.grid=Grid(self.work)
+            self.workflow.phase_create(self.workflow.phase()|{'name':'Центр сетки задан в СК-42'},self.model())
+            return self.api('/api/state')
+        if path == '/api/workflow':
+            return {'work':self.work,'logger':self.workflow.status(),'recordings':self.workflow.recordings(),'phases':self.workflow.phases(),'options':self.workflow.options()}
+        if path == '/api/log/settings':
+            if data is not None and self.workflow.active:raise ValueError('Остановите запись перед сменой папки логов.')
+            settings=self.workflow.log_settings(data)
+            root=Path(settings['folder']) if settings['folder'] else self.workflow.default_log_folder
+            return settings|{'effective_folder':str(root/settings['name'] if settings['name'] else root)}
+        if path == '/api/recordings':
+            return {'recordings':self.workflow.recordings()}
+        if path == '/api/logger/start':
+            if self.capture.state['recording']:raise ValueError('Завершите отдельную калибровочную точку перед записью файла.')
+            if not self.capture.state['running']:raise ValueError('Сначала подключите приёмник или включите деморежим.')
+            connection=dict(self.capture.config)
+            if self.capture.state.get('emulator'):connection['emulator_parameters']=self.emulator.snapshot()
+            result = self.workflow.start(data|{'connection':connection,'raw_only':True},self.model(),self.capture.state['demo'])
+            if data.get('auto_emulator'):
+                try:
+                    self.start_track_emulator()
+                except Exception:
+                    self.workflow.command('stop')
+                    raise
+            if not self.capture.state.get('gnss_emulated') and not self.capture.state.get('demo'):
+                threading.Thread(target=self._recording_fallback_loop,args=(self.workflow,self.capture,result['id']),daemon=True).start()
+            return result
+        if path in ('/api/logger/pause','/api/logger/resume','/api/logger/stop'):
+            if self.workflow.grid_capture:
+                if path!='/api/logger/stop':raise ValueError('Во время расчёта квадратов используйте переключатель режима.')
+                return self.workflow.end_grid_capture()
+            action = path.rsplit('/',1)[-1]
+            result = self.workflow.command(action)
+            return result
+        if path == '/api/logger/interval':
+            return self.workflow.set_interval(data.get('interval'))
+        if path == '/api/track/settings':
+            return self.workflow.track_settings(data)
+        if path == '/api/track/rows':
+            return self.workflow.track_rows(query.get('session',[''])[0],max(0,int(query.get('after',['0'])[0])),datum=query.get('datum',['sk42'])[0])
+        if path == '/api/readings':
+            rows=self.workflow.rows({'recordings':query.get('recording',[]),'points':query.get('point',[]),'start':query.get('start',[''])[0],'end':query.get('end',[''])[0]})
+            page=max(0,int(query.get('page',['0'])[0]));size=100
+            return {'rows':rows[page*size:(page+1)*size],'total':len(rows),'page':page}
+        if path.startswith('/api/processing/'):
+            return processing.api(self, path, data)
+        if path == '/api/analysis':
+            return self.workflow.summary(data)
+        if path == '/api/phase':
+            with self.capture.lock:
+                if self.capture.state['recording']:raise ValueError('Завершите измерительную точку.')
+                return self.workflow.phase_create(data,self.model())
+        if path == '/api/grid':
+            return {'cells':self.workflow.cells(),'work':self.work,'phase':self.workflow.phase(),'options':self.workflow.options()}
+        if path == '/api/grid/build':
+            if self.workflow.grid_capture:raise ValueError('Остановите расчёт квадратов перед обработкой прежних записей.')
+            return self.workflow.build(data,self.model())
+        if path == '/api/grid/approve':
+            if self.workflow.grid_capture:raise ValueError('Остановите расчёт квадратов перед изменением утверждённых значений.')
+            return {'cells':self.workflow.approve(data)}
+        if path == '/api/grid/options':
+            return self.workflow.options(data)
+        if path == '/api/grid/mode':
+            mode=data.get('mode')
+            if mode not in ('off','calculate','apply'):raise ValueError('Выберите режим поправок.')
+            if mode!='calculate':self.workflow.end_grid_capture()
+            if mode=='calculate':
+                if not self.capture.state['running'] or (not self.capture.state['demo'] and not all(self.capture.state.get('ports',{}).get(k) for k in ('gnss','rns'))):raise ValueError('Для расчёта квадратов подключите ГНСС и РНС.')
+                self.workflow.grid.xy(self.work['lat'],self.work['lon'])
+                if not self.workflow.grid_capture:self.workflow.begin_grid_capture(self.model(),self.capture.state['demo'])
+            else:self.workflow.options({'apply':mode=='apply','position_source':data.get('position_source','gnss')})
+            return {'options':self.workflow.options(),'logger':self.workflow.status()}
+        if path == '/api/map/convert':
+            coords=Coordinates(self.model())
+            if data.get('vector'):
+                a,b=data['vector']
+                if data.get('map_coordinates'):a,b=[coords.convert(p['lat'],p['lon'],inverse=True) for p in (a,b)]
+                return vector(a['lat'],a['lon'],b['lat'],b['lon'])
+            if len(data.get('points',[]))>10000:raise ValueError('Слишком много координат.')
+            return {'points':[coords.convert(p['lat'],p['lon'],inverse=data.get('direction')=='to-sk42') for p in data.get('points',[])]}
+        if path == '/api/grid/view':
+            coords=Coordinates(self.model())
+            pos=coords.convert(data['lat'],data['lon'],inverse=True) if data.get('map_coordinates') else data
+            lat,lon=float(pos['lat']),float(pos['lon'])
+            x,y=self.workflow.grid.xy(lat,lon);half=min(10,max(1,int(data.get('half',5))));cell=self.workflow.grid.CELL
+            cells={c['cell']:c for c in self.workflow.cells()};result=[]
+            for i in range(int(x//cell)-half,int(x//cell)+half+1):
+                for j in range(int(y//cell)-half,int(y//cell)+half+1):
+                    key=f'{i}:{j}';c=cells.get(key,{})
+                    result.append({'cell':key,'polygon':[[p['lat'],p['lon']] for p in (coords.convert(*v) for v in self.workflow.grid.polygon(key))],'approved':c.get('approved')})
+            return {'cells':result}
+        if path == '/api/state':
+            points = self.points()
+            return {'work':self.work,'model': self.model(), 'points': [self.brief(p) for p in points], 'route': route(points)}
+        if path == '/api/rns-systems':
+            with self.db() as db:
+                rows = db.execute('SELECT id, body FROM rns_systems ORDER BY rowid').fetchall()
+            systems = []
+            for index, (key, body) in enumerate(rows):
+                stored = json.loads(body)
+                systems.append({'id': key, 'model': self.model() if key == 'current' and self.active_rns_id() == key else {k: v for k, v in stored.items() if not k.startswith('_')},
+                                'active': key == self.active_rns_id(),
+                                'visible': stored.get('_visible', True), 'layer': stored.get('_layer', 'base'),
+                                'order': stored.get('_order', index)})
+            return {'systems': sorted(systems, key=lambda item: item['order'])}
+        if path == '/api/rns-systems/activate':
+            return self.activate_rns(str(data.get('id') or ''))
+        if path == '/api/rns-systems/display':
+            items = data.get('systems')
+            if not isinstance(items, list):
+                raise ValueError('Неверный список систем РНС.')
+            with self.db() as db:
+                for index, item in enumerate(items):
+                    row = db.execute('SELECT body FROM rns_systems WHERE id=?', (item['id'],)).fetchone()
+                    if not row: raise ValueError('Система РНС не найдена.')
+                    model = json.loads(row[0])
+                    model.update({'_visible': bool(item.get('visible', True)), '_layer': str(item.get('layer', 'base')), '_order': index})
+                    db.execute('UPDATE rns_systems SET body=? WHERE id=?', (json.dumps(model, ensure_ascii=False, allow_nan=False), item['id']))
+            return {'ok': True}
+        if path == '/api/rns-systems/save':
+            key = str(data.get('id') or uuid.uuid4().hex)
+            model = validate_model(data['model'])
+            Coordinates(model)
+            active=self.active_rns_id()
+            if not active and (self.capture.state['running'] or self.workflow.active):raise ValueError('Остановите запись и приём перед выбором расчётной РНС.')
+            if key == active:
+                current=self.model()
+                for field in ('gnss_datum','rns_datum','rns2_datum'):
+                    if field in current:model[field]=current[field]
+                self.api('/api/model', {'model': model})
+            with self.db() as db:
+                row = db.execute('SELECT body FROM rns_systems WHERE id=?', (key,)).fetchone()
+                if row:
+                    previous = json.loads(row[0])
+                    model.update({k: previous[k] for k in ('_visible', '_layer', '_order') if k in previous})
+                db.execute('INSERT INTO rns_systems VALUES (?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body', (key, json.dumps(model, ensure_ascii=False, allow_nan=False)))
+            if not active:self.activate_rns(key)
+            return {'id': key, 'model': model, 'active': self.active_rns_id()==key}
+        if path == '/api/rns-systems/delete':
+            key = str(data['id'])
+            if key==self.active_rns_id() and (self.capture.state['running'] or self.workflow.active):raise ValueError('Остановите запись и приём перед удалением расчётной РНС.')
+            active=key==self.active_rns_id()
+            with self.db() as db:
+                db.execute('DELETE FROM rns_systems WHERE id=?', (key,))
+                if active:db.execute('INSERT INTO settings VALUES (3,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body',(json.dumps({'id':None}),))
+            return {'ok': True}
+        if path == '/api/model':
+            model = validate_model(data['model'])
+            Coordinates(model)
+            previous=self.model()
+            if model==previous:return {'model':model}
+            if self.capture.state['running'] or self.capture.state['recording'] or self.workflow.active:
+                raise ValueError('Остановите запись и приём перед изменением расчётных настроек.')
+            with self.db() as db:
+                db.execute('INSERT INTO settings VALUES (1,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body',
+                           (json.dumps(model, allow_nan=False),))
+            if fingerprint(model)!=fingerprint(previous):
+                current=self.workflow.phase()
+                self.workflow.phase_create({**current,'delay1':model['delay1'],'delay2':model['delay2'],'common1':0.,'common2':0.,'name':'Новая расчётная модель'},model)
+            return {'model': model}
+        if path == '/api/files':
+            return {'files': sorted(str(p.relative_to(self.root/'raw')) for p in (self.root/'raw').rglob('*')
+                                    if p.suffix.lower() in ('.txt', '.log'))}
+        if path == '/api/import':
+            if data.get('path'):
+                base = (self.root/'raw').resolve(); target = (base/data['path']).resolve()
+                if not target.is_relative_to(base) or target.suffix.lower() not in ('.txt', '.log'):
+                    raise ValueError('Выберите текстовый лог внутри raw.')
+                if target.stat().st_size > 30*1024*1024:
+                    raise ValueError('Выберите лог размером до 30 МБ.')
+                content = target.read_bytes()
+                try:
+                    text = content.decode('utf-8-sig')
+                except UnicodeDecodeError:
+                    text = content.decode('cp1251')
+                source = data['path']
+            else:
+                text, source = data.get('text', ''), data.get('name', 'Лог')
+            samples, warnings = parse_report(text)
+            if not samples:
+                raise ValueError('Совместные измерения не найдены. Нужен отчёт со строками KVITOK и BRIZ.')
+            key = uuid.uuid4().hex
+            model = self.model()
+            self.datasets[key] = (samples, source, model)
+            return {'id': key, 'source': source, 'result': analyze(samples, model), 'warnings': warnings[:10]}
+        if path == '/api/interval':
+            samples, _, model = self.datasets[data['id']]
+            return analyze(samples, model, data.get('start', ''), data.get('end', ''))
+        if path == '/api/save-import':
+            samples, source, model = self.datasets[data['id']]
+            result = analyze(samples, model, data.get('start', ''), data.get('end', ''))
+            selected = [Sample(**{k: row[k] for k in ('time', 'lat', 'lon', 'lp1', 'lp2')}) for row in result['rows']]
+            return self.save_point(data['name'], data['stage'], selected, model, source=source)
+        if path == '/api/point':
+            point = next((p for p in self.points() if p['id'] == query.get('id', [''])[0]), None)
+            if point is None:
+                raise ValueError('Точка не найдена.')
+            return {'point': self.brief(point),
+                    'result': analyze([Sample(**s) for s in point['samples']], point['model'])}
+        if path in ('/api/remove', '/api/undo'):
+            point = next((p for p in self.points(True) if p['id'] == data['id']), None)
+            if point is None:
+                raise ValueError('Точка не найдена.')
+            point['deleted'] = path == '/api/remove'
+            self.store(point)
+            return {'id': point['id']}
+        if path == '/api/export':
+            return {'version': 1, 'model': self.model(), 'points': self.points()}
+        if path == '/api/ports':
+            from .serial_transport import available_ports
+            return available_ports()
+        if path == '/api/emulator':
+            return self.emulator.snapshot()
+        if path == '/api/emulator/prepare':
+            if self.workflow.active or self.capture.state.get('recording'):
+                raise ValueError('Остановите запись перед подключением эмулятора.')
+            return self.emulator.prepare(data)
+        if path == '/api/emulator/start':
+            if self.workflow.active or self.capture.state.get('recording'):
+                raise ValueError('Остановите запись перед запуском эмулятора.')
+            return self.emulator.start(data)
+        if path == '/api/emulator/config':
+            result=self.emulator.update(data)
+            if self.workflow.active:self.workflow.write_raw_message('emulator',json.dumps(data,ensure_ascii=False),now(),True)
+            return result
+        if path == '/api/emulator/route':
+            return self.emulator.update_route(data.get('route') or [])
+        if path in ('/api/emulator/pause','/api/emulator/resume','/api/emulator/stop'):
+            action = path.rsplit('/',1)[-1]
+            status = self.emulator.snapshot()['status']
+            if action == 'stop' and status in ('running', 'paused', 'finished', 'error') and self.capture.state.get('emulator') and self.workflow.active and not self.workflow.grid_capture:
+                self.workflow.command('stop')
+            result = self.emulator.command(action)
+            if action == 'pause' and self.capture.state.get('emulator') and self.workflow.active and not self.workflow.grid_capture and self.workflow.active['status'] == 'recording':
+                self.workflow.command('pause')
+            return result
+        if path == '/api/emulator/disconnect':
+            if self.workflow.active or self.capture.state.get('recording'):
+                raise ValueError('Сначала остановите запись измерений.')
+            self.emulator.stop()
+            return self.emulator.snapshot()
+        if path == '/api/map-workspace':
+            store=MapWorkspace(self.data)
+            return store.read() if data is None else store.save(data)
+        if path == '/api/navigation':
+            result=self.navigation.snapshot(max(0, int(query.get('after', ['0'])[0])))
+            coords=Coordinates(self.model())
+            for p in result['waypoints']+result['track']:
+                p['map_position']=coords.map_position(p) if p.get('crs')==CRS else None
+            result['legacy_coordinates']=sum(p.get('crs')!=CRS for p in result['waypoints']+result['track'])
+            return result
+        if path == '/api/waypoint':
+            return self.navigation.waypoint(data)
+        if path == '/api/live':
+            return self.capture.snapshot() | {'logger':self.workflow.status() if self.workflow else {'status':'stopped','count':0},'work':self.work}
+        if path == '/api/live/config':
+            return {'connection':{key:self.capture.config.get(key) for key in ('gnss','rns','rns2','mapping','tolerance','demo') if key in self.capture.config}}
+        if path == '/api/live/start':
+            if self.workflow.active and bool(data.get('demo'))!=self.workflow.active['demo']:
+                raise ValueError('Нельзя менять демо/реальный источник внутри одного файла записи.')
+            if self.capture.state['recording']:
+                raise ValueError('Сначала завершите записываемую точку.')
+            if self.workflow.phase()['model_version']!=fingerprint(self.model()):
+                self.workflow.phase_create(self.workflow.phase()|{'name':'Переход на СК-42'},self.model())
+            self.capture.start(data | {'model': self.model()})
+            return self.capture.snapshot()
+        if path == '/api/live/stop':
+            if self.workflow and self.workflow.active:raise ValueError('Сначала остановите запись файла.')
+            self.capture.stop()
+            return self.capture.snapshot()
+        if path == '/api/record/start':
+            if self.workflow.active:raise ValueError('Остановите запись файла перед отдельной калибровочной точкой.')
+            if any(p['name'] == str(data['name']).strip() and p['stage'] == data['stage'] for p in self.points()):
+                raise ValueError('Такая точка уже записана. Укажите другое название.')
+            if data['stage'] not in ('calibration', 'verification'):
+                raise ValueError('Выберите этап прохода.')
+            self.capture.begin(data['name'], data['stage'])
+            return self.capture.snapshot()
+        if path == '/api/record/finish':
+            # Save before changing recording state, so a persistence failure can be retried.
+            capture = self.capture
+            with capture.lock:
+                if not capture.state['recording'] or not capture.samples:
+                    raise ValueError('Нет совместных измерений. Проверьте ГНСС и формат ЛП.')
+                result = self.save_point(capture.record['name'], capture.record['stage'], list(capture.samples),
+                                         capture.config['model'], capture.state['demo'])
+                capture.state['recording'] = False
+                return result
+        raise ValueError('Неизвестная операция.')
+
+
+def handler_for(app):
+    class Handler(BaseHTTPRequestHandler):
+        def json(self, value, status=200):
+            body = json.dumps(value, ensure_ascii=False, allow_nan=False).encode()
+            self.send_response(status)
+            self.send_header('Content-Type', 'application/json; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.end_headers(); self.wfile.write(body)
+
+        def allowed(self):
+            if self.headers.get('Host') not in (f'127.0.0.1:{self.server.server_port}', f'localhost:{self.server.server_port}'):
+                self.json({'error': 'Недопустимый адрес сервера.'}, 403); return False
+            return True
+
+        def work_allowed(self,path):
+            work=self.headers.get('X-Work-Id')
+            if path=='/api/works' or path.startswith('/api/works/') or path in ('/api/state','/api/live','/api/charts/import'):return True
+            if work and (not app.work or work!=app.work['id']):
+                self.json({'error':'В другой вкладке открыт другой сценарий. Выберите сценарий заново.' if app.work else NO_WORK},409);return False
+            return True
+
+        def do_GET(self):
+            if not self.allowed():
+                return
+            url = urlsplit(self.path)
+            if not self.work_allowed(url.path):return
+            try:
+                if url.path == '/api/works/export':
+                    work,body=app.works.export(parse_qs(url.query).get('id',[''])[0])
+                    self.send_response(200);self.send_header('Content-Type','application/zip')
+                    self.send_header('Content-Disposition',"attachment; filename=\"scenario.zip\"; filename*=UTF-8''"+quote(work['name']+'.zip',safe=''))
+                    self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(body);return
+                if app.work is None and (url.path == '/api/recording/download' or url.path.startswith('/api/chart/')):
+                    raise ValueError(NO_WORK)
+                if url.path == '/api/recording/download':
+                    key=parse_qs(url.query).get('id',[''])[0]
+                    recording=next((r for r in app.workflow.recordings() if r['id']==key),None)
+                    if not recording:raise ValueError('Запись не найдена.')
+                    body=app.workflow.file_path(recording).read_bytes()
+                    self.send_response(200);self.send_header('Content-Type','text/csv; charset=utf-8')
+                    self.send_header('Content-Disposition','attachment; filename="'+recording['filename']+'"')
+                    self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body);return
+                if url.path.startswith('/api/chart/'):
+                    _, _, _, chart_id, z, x, y = url.path.split('/')
+                    body, content_type = app.navigation.tile(chart_id, int(z), int(x), int(y))
+                    self.send_response(200 if body else 204)
+                    self.send_header('Content-Type', content_type)
+                    self.send_header('Content-Length', str(len(body)))
+                    self.end_headers(); self.wfile.write(body); return
+                if url.path.startswith('/api/'):
+                    with app.lock:
+                        result = app.api(url.path, query=parse_qs(url.query))
+                    self.json(result); return
+                if url.path == '/favicon.ico':
+                    self.send_response(204); self.end_headers(); return
+                name = {'/': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css'}.get(url.path)
+                assets = {'/processing.css': ('web/processing.css', 'text/css'), '/processing-core.js': ('web/processing-core.js', 'text/javascript'), '/processing-plot.js': ('web/processing-plot.js', 'text/javascript'), '/processing.js': ('web/processing.js', 'text/javascript'), '/geodesic': ('dist/geodesic.html', 'text/html; charset=utf-8'), '/chart-base.js': ('web/chart-base.js', 'text/javascript'), '/world-land.geojson': ('web/world-land.geojson', 'application/geo+json'),'/world-land-flat.png': ('web/world-land-flat.png', 'image/png'), '/world-land-10m.geojson': ('web/world-land-10m.geojson', 'application/geo+json'), '/baltic-coast-full.geojson': ('web/baltic-coast-full.geojson', 'application/geo+json'), '/world-relief.png': ('web/world-relief.png', 'image/png'), '/baltic-relief.png': ('web/baltic-relief.png', 'image/png'), '/calculator': ('dist/geofactor.html', 'text/html; charset=utf-8'), '/leaflet.js': ('vendor/leaflet/leaflet.js', 'text/javascript'), '/leaflet.css': ('vendor/leaflet/leaflet.css', 'text/css'), '/baltic.geojson': ('web/baltic.geojson', 'application/geo+json'), '/map.js': ('web/map.js', 'text/javascript'), '/corrections-map.js': ('web/corrections-map.js', 'text/javascript'), '/workflow.js': ('web/workflow.js', 'text/javascript'), '/scenarios.js': ('web/scenarios.js', 'text/javascript'), '/emulator.js': ('web/emulator.js', 'text/javascript')}
+                if url.path in assets:
+                    filename, content_type = assets[url.path]
+                    body = (app.root/filename).read_bytes()
+                    self.send_response(200); self.send_header('Content-Type', content_type)
+                    self.send_header('Content-Length', str(len(body))); self.send_header('Cache-Control','no-store'); self.end_headers(); self.wfile.write(body); return
+                if not name:
+                    self.send_error(404); return
+                body = (app.root/'web'/name).read_bytes()
+                self.send_response(200)
+                content_type = {'html': 'text/html', 'js': 'text/javascript', 'css': 'text/css'}[name.split('.')[-1]]
+                self.send_header('Content-Type', content_type+'; charset=utf-8')
+                self.send_header('Content-Length', str(len(body)))
+                self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'")
+                self.send_header('Cache-Control', 'no-store')
+                self.end_headers(); self.wfile.write(body)
+            except (ValueError, KeyError, TypeError, OSError, ImportError, sqlite3.Error) as exc:
+                self.json({'error': str(exc)}, 400)
+
+        def do_POST(self):
+            if not self.allowed():
+                return
+            if self.headers.get('Origin') != 'http://'+self.headers.get('Host', ''):
+                self.json({'error': 'Запрос должен исходить из приложения.'}, 403); return
+            if not self.work_allowed(urlsplit(self.path).path):return
+            try:
+                length = int(self.headers.get('Content-Length', 0))
+                url = urlsplit(self.path)
+                limit = {'/api/charts/import': 2*1024**3, '/api/works/import': scenarios.MAX_FILE}.get(url.path, 50*1024**2)
+                if not 0 < length <= limit:
+                    raise ValueError(f'Размер запроса должен быть до {limit//1024**2} МБ.')
+                if url.path == '/api/works/import':
+                    if self.headers.get('Content-Type') != 'application/octet-stream':
+                        raise ValueError('Выберите файл сценария.')
+                    name = parse_qs(url.query).get('name', [''])[0]
+                    with TemporaryFile() as file:
+                        left = length
+                        while left:
+                            chunk = self.rfile.read(min(left, 1024**2))
+                            if not chunk:
+                                raise ValueError('Загрузка прервана. Выберите файл заново.')
+                            file.write(chunk); left -= len(chunk)
+                        with app.lock:
+                            key = app.works.import_file(file, name)['id']
+                            self.json(app.works.overview(app.work) | {'id': key}); return
+                if url.path == '/api/charts/import':
+                    if app.navigation is None:
+                        raise ValueError(NO_WORK)
+                    if self.headers.get('Content-Type') != 'application/octet-stream':
+                        raise ValueError('Выберите файл MBTiles.')
+                    self.json(app.navigation.import_chart(self.rfile, length, 'MBTiles')); return
+                if self.headers.get('Content-Type', '').split(';')[0] != 'application/json':
+                    raise ValueError('Ожидается JSON.')
+                data = json.loads(self.rfile.read(length))
+                if not isinstance(data, dict):
+                    raise ValueError('Ожидается объект JSON.')
+                with app.lock:
+                    result = app.api(urlsplit(self.path).path, data)
+                self.json(result)
+            except (ValueError, KeyError, TypeError, OSError, ImportError, sqlite3.Error) as exc:
+                self.json({'error': str(exc)}, 400)
+
+        def log_message(self, *_):
+            pass
+    return Handler
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--port', type=int, default=8765)
+    parser.add_argument('--open', action='store_true')
+    args = parser.parse_args()
+    app = Application()
+    server = ThreadingHTTPServer(('127.0.0.1', args.port), handler_for(app))
+    url = f'http://127.0.0.1:{server.server_port}'
+    print(f'Калибровка: {url}', flush=True)
+    if args.open:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        app.close()
+        server.server_close()
+
+
+if __name__ == '__main__':
+    main()

@@ -1,0 +1,639 @@
+"""Work-scoped recording, reproducible analysis and approved spatial corrections."""
+from collections import defaultdict
+import csv
+from datetime import datetime, timezone
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import statistics
+import threading
+import time
+import uuid
+from geographiclib.geodesic import Geodesic
+from . import scenarios
+from .geometry import Reference, number
+from .coordinates import Coordinates
+
+SK42_GEODESIC = Geodesic(6378245, 1/298.3)
+
+INTERVALS = (1, 3, 5, 10, 30, 60, 180, 300, 600)
+COLUMNS = ('crs','datum_operation','gnss_raw_lat','gnss_raw_lon','gnss_input_datum','receiver_raw_lat','receiver_raw_lon','rns_input_datum','utc','segment','point','phase','demo','gnss_lat','gnss_lon','rns_lat','rns_lon','ref1','ref2','lp1','lp2','delta1','delta2','rns2_lat','rns2_lon','rns2_raw_lat','rns2_raw_lon','rns2_input_datum','rns2_lp1','rns2_lp2','rns2_delta1','rns2_delta2','rns2_north','rns2_east','rns2_bearing','rns2_distance','rns2_quality','north','east','bearing','distance','cog','sog','cell','correction1','correction2','corrected_lp1','corrected_lp2','corrected_lat','corrected_lon','corrected_north','corrected_east','corrected_bearing','corrected_distance','correction_status','grid_version','model_version','source_time','receiver_lat','receiver_lon','position_seed','time_source','receiver_cog','receiver_sog')
+CSV_FIELDS = ('utc','point','gnss_lat','gnss_lon','lp1','lp2','rns_lat','rns_lon','bearing','distance')
+CSV_HEADERS = ('Время UTC','Точка','ГНСС широта СК-42, °','ГНСС долгота СК-42, °','РНС ЛП1, мкс','РНС ЛП2, мкс','РНС широта СК-42, °','РНС долгота СК-42, °','Курс ГНСС → РНС, °','Расстояние, м')
+TRACK_DELTA_FIELDS = ('delta_lat','delta_lon','delta1','delta2','receiver_bearing','receiver_distance')
+TRACK_DELTA_HEADERS = ('Δ широты ГНСС − РНС, °','Δ долготы ГНСС − РНС, °','Δ ЛП1 эталон − РНС, мкс','Δ ЛП2 эталон − РНС, мкс','Направление ГНСС → РНС, °','Расстояние ГНСС → РНС, м')
+RAW_FIELDS = ('utc','source_time','gnss_source_time','gnss_lat','gnss_lon','gnss_raw_lat','gnss_raw_lon','gnss_input_datum','receiver_lat','receiver_lon','receiver_raw_lat','receiver_raw_lon','rns_input_datum','lp1','lp2','rns2_lat','rns2_lon','rns2_raw_lat','rns2_raw_lon','rns2_input_datum','rns2_lp1','rns2_lp2','rns2_delta1','rns2_delta2','rns2_north','rns2_east','rns2_bearing','rns2_distance','rns2_quality','cog','sog','receiver_cog','receiver_sog','segment','time_source','gnss_quality','rns_quality')
+RAW_CSV_FIELDS = ('utc','gnss_lat','gnss_lon','receiver_lat','receiver_lon','lp1','lp2','cog','sog','gnss_quality','rns_quality')
+RAW_CSV_HEADERS = ('Время UTC','ГНСС широта, °','ГНСС долгота, °','РНС широта, °','РНС долгота, °','РНС ЛП1, мкс','РНС ЛП2, мкс','Курс ГНСС, °','Скорость ГНСС, уз','Достоверность ГНСС','Достоверность РНС')
+
+
+def now(): return datetime.now(timezone.utc).isoformat()
+def dumps(value): return json.dumps(value, ensure_ascii=False, allow_nan=False)
+def fingerprint(model): return hashlib.sha256(json.dumps({key:value for key,value in model.items() if key!='station_names'}, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def vector(lat, lon, target_lat, target_lon):
+    r=SK42_GEODESIC.Inverse(lat,lon,target_lat,target_lon)
+    angle=math.radians(r['azi1'])
+    return {'north':r['s12']*math.cos(angle), 'east':r['s12']*math.sin(angle), 'distance':r['s12'], 'bearing':r['azi1']%360 if r['s12']>1e-4 else None}
+
+def geometric_factor(lat, lon, model):
+    """Geometric factor at an SK-42 GNSS fix; None for undefined geometry."""
+    try:
+        azimuths=[]
+        for key in ('master','slave1','slave2'):
+            station=model[key]
+            inverse=SK42_GEODESIC.Inverse(lat,lon,station['lat'],station['lon'])
+            if inverse['s12']<.001:return None
+            azimuths.append(math.radians(inverse['azi1']))
+        h=[(math.cos(azimuths[0])-math.cos(a),math.sin(azimuths[0])-math.sin(a)) for a in azimuths[1:]]
+        (a,b),(c,d)=h;g1,g2=math.hypot(a,b),math.hypot(c,d);det=a*d-b*c
+        if not all(map(math.isfinite,(g1,g2,det))) or g1<1e-12 or g2<1e-12 or abs(det)/(g1*g2)<1e-12:return None
+        result=math.hypot(g1,g2)/abs(det)
+        return result if math.isfinite(result) else None
+    except (KeyError,TypeError,ValueError,OverflowError):return None
+
+
+
+def row_seconds(row):
+    """Seconds of the measurement's own clock, or None when the row carries no time."""
+    value=row.get('utc')
+    if not value:return None
+    try:return datetime.fromisoformat(str(value)).timestamp()
+    except (TypeError,ValueError):return None
+
+class Works:
+    """Catalogue of scenarios. `work` in code and storage is `сценарий` for the user."""
+    CENTRE={'lat':59.029,'lon':26.0544833333}
+    def __init__(self, root):
+        self.root=root
+        with self.db() as db:
+            db.execute('CREATE TABLE IF NOT EXISTS works(id TEXT PRIMARY KEY, body TEXT NOT NULL)')
+            db.execute('CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, body TEXT NOT NULL)')
+            rows=[json.loads(r[0]) for r in db.execute('SELECT body FROM works ORDER BY rowid')]
+            for index,work in enumerate(rows):
+                if 'order' not in work:db.execute('UPDATE works SET body=? WHERE id=?',(dumps(work|{'order':index+1}),work['id']))
+            # The scenario that used to be created automatically is moved to the deleted list once.
+            if not db.execute("SELECT 1 FROM meta WHERE key='default_removed'").fetchone():
+                row=db.execute("SELECT body FROM works WHERE id='legacy'").fetchone()
+                if row and not json.loads(row[0]).get('archived'):
+                    db.execute("UPDATE works SET body=? WHERE id='legacy'",(dumps(json.loads(row[0])|{'archived':True,'deleted':now()}),))
+                db.execute('INSERT INTO meta VALUES (?,?)',('default_removed',dumps(now())))
+    def db(self): return sqlite3.connect(self.root/'works.sqlite3')
+    def list(self, include_archived=False):
+        with self.db() as db: works=[json.loads(r[0]) for r in db.execute('SELECT body FROM works ORDER BY rowid')]
+        works.sort(key=lambda w:w.get('order',0))
+        return works if include_archived else [w for w in works if not w.get('archived')]
+    def deleted(self):
+        return sorted((w for w in self.list(True) if w.get('archived')),key=lambda w:w.get('deleted') or '',reverse=True)
+    def overview(self, current=None):
+        works=self.list()
+        others=[w for w in works if w.get('opened') and not (current and w['id']==current['id'])]
+        return {'works':works,'deleted':self.deleted(),'current':current,'recent':max(others,key=lambda w:w['opened'])['id'] if others else None}
+    def get(self, key):
+        work=next((w for w in self.list(True) if w['id']==key),None)
+        if work is None: raise ValueError('Сценарий не найден.')
+        return work
+    def save(self, work):
+        with self.db() as db:db.execute('UPDATE works SET body=? WHERE id=?',(dumps(work),work['id']))
+        return work
+    def next_order(self): return max((w.get('order',0) for w in self.list()),default=0)+1
+    def free_name(self, name, exclude=None):
+        taken={w['name'].casefold() for w in self.list() if w['id']!=exclude};candidate,n=name,2
+        while candidate.casefold() in taken:candidate,n=f'{name[:79-len(str(n))].rstrip()} {n}',n+1
+        return candidate
+    def insert(self, body):
+        with self.db() as db: db.execute('INSERT INTO works VALUES (?,?)',(body['id'],dumps(body)))
+        return body
+    def create(self, data):
+        name=str(data.get('name','')).strip()
+        lat,lon=number(data.get('lat',self.CENTRE['lat'])),number(data.get('lon',self.CENTRE['lon']))
+        if not name: raise ValueError('Введите название сценария.')
+        if len(name)>80 or not -80<=lat<=80 or not -180<=lon<=180: raise ValueError('Укажите название до 80 символов и корректные координаты центра района.')
+        if self.free_name(name)!=name: raise ValueError(f'Сценарий «{name}» уже существует.')
+        return self.insert({'crs':'EPSG:4284','id':uuid.uuid4().hex,'name':name,'area':str(data.get('area',''))[:150],'lat':lat,'lon':lon,'radius':50000,'created':now(),'order':self.next_order()})
+    def duplicate(self, key):
+        source=self.get(key)
+        if source.get('archived'):raise ValueError('Сценарий удалён. Восстановите его в списке удалённых.')
+        new=uuid.uuid4().hex;target=self.root/'works'/new
+        try:
+            scenarios.copy(self.directory(key),target)
+            body={k:v for k,v in source.items() if k not in ('opened','deleted','archived')}
+            return self.insert(body|{'id':new,'name':self.free_name(source['name'][:74].rstrip()+' копия'),'created':now(),'order':self.next_order()})
+        except BaseException:
+            shutil.rmtree(target,ignore_errors=True);raise
+    def export(self, key):
+        work=self.get(key)
+        return work,scenarios.export(work,self.directory(key))
+    def import_file(self, file, name=''):
+        new=uuid.uuid4().hex;target=self.root/'works'/new
+        try:
+            manifest=scenarios.unpack(file,target)
+            lat,lon,radius=(number(manifest.get(k,d)) for k,d in (('lat',self.CENTRE['lat']),('lon',self.CENTRE['lon']),('radius',50000)))
+            if not -80<=lat<=80 or not -180<=lon<=180 or not 1000<=radius<=500000:raise scenarios.ScenarioFileError(scenarios.BROKEN)
+            title=str(manifest.get('name') or name).strip()[:80].strip() or 'Импортированный сценарий'
+            body={'id':new,'name':self.free_name(title),'area':str(manifest.get('area',''))[:150],'lat':lat,'lon':lon,'radius':radius,'created':now(),'order':self.next_order()}
+            if manifest.get('crs')=='EPSG:4284':body['crs']='EPSG:4284'
+            return self.insert(body)
+        except BaseException:
+            shutil.rmtree(target,ignore_errors=True);raise
+    def reorder(self, ids):
+        works={w['id']:w for w in self.list()}
+        if not isinstance(ids,list) or len(ids)!=len(works) or {str(i) for i in ids}!=set(works):raise ValueError('Список сценариев изменился. Повторите перемещение.')
+        with self.db() as db:
+            for index,key in enumerate(ids):db.execute('UPDATE works SET body=? WHERE id=?',(dumps(works[key]|{'order':index+1}),key))
+    def opened(self, key): return self.save(self.get(key)|{'opened':now()})
+    def archive(self,key,archived=True):
+        work=self.get(key)
+        if bool(work.get('archived'))==archived:return work
+        if archived:return self.save(work|{'archived':True,'deleted':now()})
+        work={k:v for k,v in work.items() if k not in ('archived','deleted')}
+        return self.save(work|{'name':self.free_name(work['name'],key),'order':self.next_order()})
+    def set_centre(self, key, data):
+        work=self.get(key);lat,lon=number(data['lat']),number(data['lon'])
+        if not -80<=lat<=80 or not -180<=lon<=180:raise ValueError('Укажите корректный центр сетки в СК-42.')
+        history=list(work.get('centre_history',[]))
+        history.append({k:work.get(k) for k in ('lat','lon','crs')}|{'last_phase':data.get('_previous_phase')})
+        return self.save(work|{'lat':lat,'lon':lon,'crs':'EPSG:4284','centre_history':history})
+    def directory(self, key):
+        self.get(key)
+        path=self.root if key=='legacy' else self.root/'works'/key
+        path.mkdir(parents=True,exist_ok=True)
+        return path
+
+
+class Grid:
+    """Local azimuthal equidistant 10x10 km grid, restricted to 50 km from origin."""
+    CELL=10000
+    def __init__(self, work): self.work=work
+    def xy(self, lat, lon):
+        if self.work.get('crs')!='EPSG:4284':raise ValueError('Центр сценария не имеет системы координат. Задайте центр сетки в СК-42 в настройках; прежняя сетка сохранена в архиве.')
+        r=SK42_GEODESIC.Inverse(self.work['lat'],self.work['lon'],lat,lon)
+        if r['s12']>self.work['radius']: raise ValueError('Позиция вне района сетки: более 50 км от её центра.')
+        a=math.radians(r['azi1']); return r['s12']*math.sin(a),r['s12']*math.cos(a)
+    def key(self, lat, lon):
+        x,y=self.xy(lat,lon);return f'{math.floor(x/self.CELL)}:{math.floor(y/self.CELL)}'
+    def position(self,x,y):
+        r=SK42_GEODESIC.Direct(self.work['lat'],self.work['lon'],math.degrees(math.atan2(x,y)),math.hypot(x,y));return [r['lat2'],r['lon2']]
+    def polygon(self,key):
+        x,y=(int(v)*self.CELL for v in key.split(':'));return [self.position(x+dx,y+dy) for dx,dy in ((0,0),(self.CELL,0),(self.CELL,self.CELL),(0,self.CELL))]
+
+
+class Workflow:
+    def __init__(self, data, work, model, default_log_folder=None):
+        self.data,self.work=data,work
+        self.default_log_folder=Path(default_log_folder) if default_log_folder else data/'recordings'
+        self.lock=threading.RLock()
+        self.active=None;self.last_write=None;self.last_stamp=None;self.last_identity=None;self.approval_cache={};self.grid_capture=False;self.grid_cell=None;self.grid_status=''
+        self.settings={'apply':False,'position_source':'gnss'}
+        self.grid=Grid(work)
+        with self.db() as db:
+            db.execute('CREATE TABLE IF NOT EXISTS recordings(id TEXT PRIMARY KEY, body TEXT NOT NULL)')
+            db.execute('CREATE TABLE IF NOT EXISTS readings(id INTEGER PRIMARY KEY, recording TEXT NOT NULL, body TEXT NOT NULL)')
+            db.execute('CREATE INDEX IF NOT EXISTS reading_record ON readings(recording,id)')
+            db.execute('CREATE TABLE IF NOT EXISTS track_raw(reading INTEGER PRIMARY KEY, recording TEXT NOT NULL, body TEXT NOT NULL)')
+            db.execute('CREATE TABLE IF NOT EXISTS track_messages(id INTEGER PRIMARY KEY, recording TEXT NOT NULL, body TEXT NOT NULL)')
+            db.execute('CREATE INDEX IF NOT EXISTS track_messages_record ON track_messages(recording,id)')
+            db.execute("CREATE INDEX IF NOT EXISTS track_messages_invalid ON track_messages(recording) WHERE json_extract(body, '$.fix_valid')=0")
+            db.execute('CREATE TABLE IF NOT EXISTS phases(id INTEGER PRIMARY KEY, body TEXT NOT NULL)')
+            db.execute('CREATE TABLE IF NOT EXISTS grid_cells(cell TEXT, phase INTEGER, body TEXT NOT NULL, PRIMARY KEY(cell,phase))')
+            db.execute('CREATE TABLE IF NOT EXISTS work_options(key TEXT PRIMARY KEY, body TEXT NOT NULL)')
+            if not db.execute('SELECT 1 FROM phases').fetchone():
+                body={'id':1,'name':'Калибровка','delay1':model['delay1'],'delay2':model['delay2'],'common1':0.,'common2':0.,'grid_origin':{k:work.get(k) for k in ('lat','lon','crs')},'model_version':fingerprint(model),'created':now()}
+                db.execute('INSERT INTO phases VALUES(1,?)',(dumps(body),))
+            latest=db.execute('SELECT id,body FROM phases ORDER BY id DESC LIMIT 1').fetchone()
+            phase=json.loads(latest[1])
+            if phase.get('name')=='Новая расчётная модель' and phase['model_version']==fingerprint(model) and any(abs(phase['delay'+str(i)]-model['delay'+str(i)])>1e-9 for i in (1,2)):
+                # A prior model edit copied station delays from the old phase.
+                used=any(json.loads(body).get('phase')==phase['id'] for (body,) in db.execute('SELECT body FROM recordings'))
+                if not used:
+                    for i in (1,2):phase['delay'+str(i)]=model['delay'+str(i)]
+                    db.execute('UPDATE phases SET body=? WHERE id=?',(dumps(phase),latest[0]))
+                else:
+                    phase|={'id':latest[0]+1,'name':'Задержки текущей модели','delay1':model['delay1'],'delay2':model['delay2'],'common1':0.,'common2':0.,'created':now()}
+                    db.execute('INSERT INTO phases VALUES(?,?)',(phase['id'],dumps(phase)))
+            # An interrupted file is retained and made available for analysis/download.
+            for key,body in db.execute('SELECT id,body FROM recordings').fetchall():
+                r=json.loads(body)
+                if r['status'] in ('recording','paused'):
+                    r['status']='interrupted';r['ended']=now();db.execute('UPDATE recordings SET body=? WHERE id=?',(dumps(r),key))
+    def db(self): return sqlite3.connect(self.data/'project.sqlite3',timeout=10)
+    def log_settings(self,data=None):
+        with self.db() as db:
+            if data is not None:
+                folder=str(data.get('folder','')).strip()
+                name=str(data.get('name','')).strip()
+                if folder and (not Path(folder).is_absolute() or not Path(folder).is_dir()):raise ValueError('Выберите существующую папку для логов.')
+                if name and (len(name)>80 or name in ('.','..') or any(c in name for c in '<>:"/\\|?*') or name.endswith((' ','.'))):raise ValueError('Недопустимое название папки записи.')
+                value={'folder':folder,'name':name}
+                db.execute('INSERT INTO work_options VALUES(?,?) ON CONFLICT(key) DO UPDATE SET body=excluded.body',('logs',dumps(value)))
+            row=db.execute('SELECT body FROM work_options WHERE key=?',('logs',)).fetchone()
+        return json.loads(row[0]) if row else {'folder':'','name':''}
+    def file_path(self,recording):
+        return Path(recording['path']) if recording.get('path') else self.data/'recordings'/recording['filename']
+    def phases(self):
+        with self.db() as db:return [json.loads(r[0]) for r in db.execute('SELECT body FROM phases ORDER BY id')]
+    def phase(self): return self.phases()[-1]
+    def phase_create(self,data,model):
+        with self.lock:
+            if self.active:raise ValueError('Остановите запись перед фиксацией задержек.')
+            body={k:number(data[k]) for k in ('delay1','delay2','common1','common2')}
+            body|={'grid_origin':{k:self.work.get(k) for k in ('lat','lon','crs')},'name':str(data.get('name','Задержки введены')).strip()[:100] or 'Задержки введены','model_version':fingerprint(model),'created':now()}
+            with self.db() as db:
+                key=db.execute('SELECT COALESCE(MAX(id),0)+1 FROM phases').fetchone()[0];body['id']=key
+                db.execute('INSERT INTO phases VALUES(?,?)',(key,dumps(body)))
+            self.settings['apply']=False;self.approval_cache.clear()
+            return body
+    def recordings(self):
+        with self.db() as db:return [json.loads(r[0]) for r in db.execute('SELECT body FROM recordings ORDER BY rowid DESC')]
+    def status(self):
+        with self.lock:return dict(self.active) if self.active else {'status':'stopped','count':0}
+    def store_record(self):
+        with self.db() as db:db.execute('INSERT INTO recordings VALUES(?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body',(self.active['id'],dumps(self.active)))
+    def start(self,data,model,demo=False):
+        with self.lock:
+            if self.active:raise ValueError('Сначала остановите текущую запись.')
+            datum=data.get('coordinate_datum','sk42')
+            if datum not in ('sk42','wgs84'):raise ValueError('Проверьте систему координат трека.')
+            interval=int(data.get('interval',1))
+            if interval not in INTERVALS:raise ValueError('Выберите допустимую дискретность записи.')
+            enabled=data.get('geometric_factor_enabled',False)
+            if not isinstance(enabled,bool):raise ValueError('Проверьте настройку геометрического фактора.')
+            key=uuid.uuid4().hex;options=self.log_settings();root=Path(options['folder']) if options['folder'] else self.default_log_folder
+            directory=root/options['name'] if options['name'] else root
+            directory.mkdir(parents=True,exist_ok=True)
+            filename=f'{datetime.now(timezone.utc):%Y%m%dT%H%M%S}-{key[:8]}.csv'
+            raw_only=bool(data.get('raw_only'))
+            with (directory/filename).open('x',encoding='utf-8-sig',newline='') as f:csv.writer(f,delimiter=';',lineterminator='\n').writerow(RAW_CSV_HEADERS if raw_only else self.csv_headers(datum,enabled,True))
+            self.active={'id':key,'name':str(data.get('name','Запись')).strip()[:100] or 'Запись','filename':filename,'path':str(directory/filename),'interval':interval,'phase':self.phase()['id'],'model':json.loads(dumps(model)),'model_version':fingerprint(model),'demo':bool(demo),'status':'recording','segment':1,'count':0,'created':now(),'point':str(data.get('point','')).strip()[:80],'connection':data.get('connection',{})}
+            self.active['coordinate_datum']=datum
+            self.active['geometric_factor_enabled']=enabled
+            self.active['factor_column']=enabled
+            self.active['track_delta_columns']=True
+            self.active['raw_only']=raw_only
+            self.last_write=None;self.last_stamp=None;self.last_identity=None;self.store_record();return self.status()
+    def command(self,action):
+        with self.lock:
+            if not self.active:raise ValueError('Нет активной записи.')
+            status=self.active['status']
+            if action=='pause' and status=='recording':self.active['status']='paused'
+            elif action=='resume' and status=='paused':
+                with self.file_path(self.active).open('a',encoding='utf-8',newline='') as f:f.write('\n\n')
+                self.active['segment']+=1;self.active['status']='recording';self.last_write=None;self.last_stamp=None
+            elif action=='stop':
+                self.active['status']='stopped';self.active['ended']=now();self.store_record();result=self.status();self.active=None;return result
+            else:raise ValueError('Операция недоступна в текущем состоянии записи.')
+            self.store_record();return self.status()
+    def set_interval(self,value):
+        with self.lock:
+            if not self.active or self.grid_capture:raise ValueError('Нет активной записи.')
+            if value not in INTERVALS:raise ValueError('Выберите допустимую дискретность записи.')
+            self.active['interval']=value;self.store_record();return self.status()
+    @staticmethod
+    def csv_headers(datum,factor_column=False,delta_columns=False):
+        return [header.replace('СК-42','WGS-84') if datum=='wgs84' else header for header in CSV_HEADERS]+(['Геометрический фактор'] if factor_column else [])+(list(TRACK_DELTA_HEADERS) if delta_columns else [])
+    @staticmethod
+    def track_coordinates(row,datum,model):
+        result=dict(row)
+        if datum=='wgs84':
+            coords=Coordinates(model)
+            for role in ('gnss','receiver','rns','rns2'):
+                if row.get(role+'_lat') is not None and row.get(role+'_lon') is not None:
+                    p=coords.convert(row[role+'_lat'],row[role+'_lon'])
+                    result[role+'_lat']=p['lat'];result[role+'_lon']=p['lon']
+        if all(result.get(k) is not None for k in ('gnss_lat','gnss_lon','receiver_lat','receiver_lon')):
+            result['delta_lat']=result['gnss_lat']-result['receiver_lat'];result['delta_lon']=result['gnss_lon']-result['receiver_lon']
+            geodesic=Geodesic.WGS84 if datum=='wgs84' else SK42_GEODESIC
+            v=geodesic.Inverse(result['gnss_lat'],result['gnss_lon'],result['receiver_lat'],result['receiver_lon'])
+            result['receiver_distance']=v['s12'];result['receiver_bearing']=v['azi1']%360 if v['s12']>1e-4 else None
+        return result
+    def csv_row(self,row,recording):
+        body=self.track_coordinates(row,recording.get('coordinate_datum','sk42'),recording['model'])
+        if recording.get('raw_only'):
+            return [body.get(k,'') if body.get(k) is not None else '' for k in RAW_CSV_FIELDS]
+        fields=CSV_FIELDS+(('geometric_factor',) if recording.get('factor_column') else ())+(TRACK_DELTA_FIELDS if recording.get('track_delta_columns') else ())
+        return [round(body[k],7 if k in ('gnss_lat','gnss_lon','rns_lat','rns_lon','delta_lat','delta_lon') else 3) if isinstance(body.get(k),float) else body.get(k,'') if body.get(k) is not None else '' for k in fields]
+    def track_settings(self,data):
+        """Rebuild the selected CSV from immutable readings under the writer lock."""
+        key=data.get('session');datum=data.get('coordinate_datum','sk42');interval=data.get('interval',1)
+        if datum not in ('sk42','wgs84'):raise ValueError('Проверьте систему координат трека.')
+        if interval not in INTERVALS:raise ValueError('Выберите допустимую дискретность записи.')
+        name=str(data.get('name','')).strip()[:80]
+        if not name:raise ValueError('Введите название трека.')
+        with self.lock:
+            with self.db() as db:
+                found=db.execute('SELECT body FROM recordings WHERE id=?',(key,)).fetchone()
+            if not found:raise ValueError('Запись трека не найдена.')
+            recording=json.loads(found[0])
+            if interval!=recording.get('interval',1):raise ValueError('Шаг записи уже записанного трека нельзя изменить.')
+            enabled=data.get('geometric_factor_enabled',recording.get('geometric_factor_enabled',False))
+            if not isinstance(enabled,bool):raise ValueError('Проверьте настройку геометрического фактора.')
+            factor_column=recording.get('factor_column',False) or enabled
+            updated=recording|{'name':name,'interval':interval,'coordinate_datum':datum,'geometric_factor_enabled':enabled,'factor_column':factor_column}
+            if datum!=recording.get('coordinate_datum','sk42') or factor_column!=recording.get('factor_column',False):
+                target=self.file_path(recording);temporary=target.with_name(target.name+'.'+uuid.uuid4().hex+'.tmp')
+                try:
+                    with temporary.open('x',encoding='utf-8-sig',newline='') as f, self.db() as db:
+                        writer=csv.writer(f,delimiter=';',lineterminator='\n');writer.writerow(RAW_CSV_HEADERS if recording.get('raw_only') else self.csv_headers(datum,factor_column,recording.get('track_delta_columns',False)));segment=None
+                        for (body,) in db.execute('SELECT body FROM readings WHERE recording=? ORDER BY id',(key,)):
+                            row=json.loads(body)
+                            if segment is not None and segment!=row.get('segment'):f.write('\n\n')
+                            segment=row.get('segment');writer.writerow(self.csv_row(row,updated))
+                    os.replace(temporary,target)
+                finally:
+                    temporary.unlink(missing_ok=True)
+            with self.db() as db:db.execute('UPDATE recordings SET body=? WHERE id=?',(dumps(updated),key))
+            if self.active and self.active['id']==key:self.active=updated
+            return updated
+    def track_rows(self,key,after=0,limit=5000,datum='sk42'):
+        if datum not in ('sk42','wgs84'):raise ValueError('Проверьте систему координат трека.')
+        fields=('utc','segment','gnss_lat','gnss_lon','ref1','ref2','lp1','lp2','receiver_lat','receiver_lon','rns2_lat','rns2_lon','rns2_lp1','rns2_lp2','rns2_quality','geometric_factor','gnss_quality','rns_quality')+TRACK_DELTA_FIELDS
+        with self.db() as db:
+            found=db.execute('SELECT id,body FROM readings WHERE recording=? AND id>? ORDER BY id LIMIT ?',(key,after,limit)).fetchall()
+            recording=db.execute('SELECT body FROM recordings WHERE id=?',(key,)).fetchone()
+        model=json.loads(recording[0])['model'] if recording else None
+        rows=[]
+        for reading,body in found:
+            row=self.track_coordinates(json.loads(body),datum,model);rows.append({'id':reading}|{k:row.get(k) for k in fields})
+        return {'rows':rows,'more':len(rows)==limit}
+    def begin_grid_capture(self,model,demo=False):
+        with self.lock:
+            if self.active:raise ValueError('Остановите текущую запись перед расчётом квадратов.')
+            self.settings['apply']=False
+            result=self.start({'name':'Картографические поправки','point':'Сетка 10 км','interval':1},model,demo)
+            self.grid_capture=True;self.grid_cell=None;self.grid_status='Ожидание пары ГНСС и РНС'
+            return result
+    def end_grid_capture(self):
+        if self.grid_capture:
+            with self.lock:
+                self._finalize_grid_cell(self.grid_cell)
+                result=self.command('stop')
+                self.grid_cell=None;self.grid_capture=False;self.grid_status=''
+                return result
+        return self.status()
+    def _finalize_grid_cell(self,key):
+        if key is None:return
+        with self.db() as db:
+            record=db.execute('SELECT body FROM grid_cells WHERE cell=? AND phase=?',(key,self.phase()['id'])).fetchone()
+            if not record:return
+            cell=json.loads(record[0]);proposal=cell.get('proposal')
+            if not proposal or not proposal.get('pending'):return
+            proposal.pop('pending',None);proposal.pop('m2_1',None);proposal.pop('m2_2',None)
+            cell['approved']=dict(proposal)|{'version':uuid.uuid4().hex,'approved_at':now(),'model_version':cell['model_version'],'demo':cell['demo']}
+            db.execute('UPDATE grid_cells SET body=? WHERE cell=? AND phase=?',(dumps(cell),key,self.phase()['id']))
+        self.approval_cache.clear()
+    def observe_grid(self,row,model,reading_id=None):
+        if not self.grid_capture or row.get('delta1') is None or row.get('delta2') is None or row.get('gnss_lat') is None:return
+        with self.lock:
+            try:key=self.grid.key(row['gnss_lat'],row['gnss_lon']);self.grid_status=''
+            except ValueError as error:key=None;self.grid_status=str(error)
+            if key!=self.grid_cell:self._finalize_grid_cell(self.grid_cell);self.grid_cell=key
+            if key is None:return
+            with self.db() as db:
+                old=db.execute('SELECT body FROM grid_cells WHERE cell=? AND phase=?',(key,self.phase()['id'])).fetchone()
+                cell=json.loads(old[0]) if old else {'cell':key,'phase':self.phase()['id'],'approved':None,'polygon':self.grid.polygon(key)}
+                if cell.get('model_version') not in (None,fingerprint(model)) or cell.get('demo') not in (None,bool(row.get('demo'))):raise ValueError('В квадрате уже есть данные другой модели или деморежима.')
+                proposal=cell.get('proposal') or {'lp1':0.,'lp2':0.,'count':0,'sigma1':0.,'sigma2':0.,'rows':[],'source_phase':self.phase()['id'],'baseline':'after','common':[0,0],'created':now()}
+                n=proposal['count']+1
+                for i in (1,2):
+                    value=row['delta'+str(i)];mean=proposal['lp'+str(i)];m2=proposal.get('m2_'+str(i),proposal['sigma'+str(i)]**2*proposal['count'])
+                    difference=value-mean;mean+=difference/n;m2+=difference*(value-mean)
+                    proposal['lp'+str(i)]=mean;proposal['m2_'+str(i)]=m2;proposal['sigma'+str(i)]=math.sqrt(m2/n)
+                proposal['count']=n;proposal['pending']=True
+                cell|={'proposal':proposal,'model_version':fingerprint(model),'demo':bool(row.get('demo'))}
+                db.execute('INSERT INTO grid_cells VALUES(?,?,?) ON CONFLICT(cell,phase) DO UPDATE SET body=excluded.body',(key,self.phase()['id'],dumps(cell)))
+    def write(self,row,clock=None,model=None):
+        with self.lock:
+            if not self.active or self.active['status']!='recording':return False
+            clock=time.monotonic() if clock is None else clock
+            identity=(row.get('utc'),row.get('source_time'),row.get('gnss_lat'),row.get('gnss_lon'),row.get('lp1'),row.get('lp2'))
+            if identity==self.last_identity:return False
+            # The step is measured on the time of the measurement itself, so an accelerated
+            # emulation is written with the same spacing as a real receiver.
+            stamp=row_seconds(row)
+            if stamp is not None and self.last_stamp is not None:
+                if 0<=stamp-self.last_stamp<self.active['interval']-1e-6:return False
+            elif self.last_write is not None and clock-self.last_write<self.active['interval']:return False
+            body=self.track_coordinates(row,'sk42',self.active['model'])|{'segment':self.active['segment'],'point':self.active['point'],'phase':self.active['phase'],'demo':self.active['demo'],'model_version':self.active['model_version']}
+            if not self.active.get('raw_only') and self.active.get('geometric_factor_enabled') and row.get('gnss_lat') is not None and row.get('gnss_lon') is not None:
+                body['geometric_factor']=geometric_factor(row['gnss_lat'],row['gnss_lon'],model or self.active['model'])
+            with self.file_path(self.active).open('a',encoding='utf-8',newline='') as f:
+                csv.writer(f,delimiter=';',lineterminator='\n').writerow(self.csv_row(body,self.active))
+            with self.db() as db:
+                raw={k:body.get(k) for k in RAW_FIELDS if body.get(k) is not None}
+                stored=(raw|{k:body[k] for k in ('point','phase','demo','model_version')}) if self.active.get('raw_only') else body
+                cursor=db.execute('INSERT INTO readings(recording,body) VALUES(?,?)',(self.active['id'],dumps(stored)))
+                db.execute('INSERT INTO track_raw(reading,recording,body) VALUES(?,?,?)',(cursor.lastrowid,self.active['id'],dumps(raw)))
+                self.active['count']+=1
+                db.execute('UPDATE recordings SET body=? WHERE id=?',(dumps(self.active),self.active['id']))
+            self.last_write=clock;self.last_stamp=stamp;self.last_identity=identity;return True
+    def write_raw_message(self,role,line,received,valid):
+        with self.lock:
+            if not self.active or self.active['status']!='recording':return
+            body={'received_utc':received,'role':role,'message':line,'checksum_valid':valid}
+            if valid and role in ('gnss','rns','rns2'):
+                from .core import nmea_fields, nmea_fix, nmea_rma
+                try:
+                    fields=nmea_fields(line);kind=fields[0][-3:]
+                    if kind in ('GGA','RMC'):
+                        body['fix_valid']=nmea_fix(fields) is not None
+                        body['source_time']=fields[1] if len(fields)>1 else None
+                    elif kind=='RMA':
+                        position=nmea_rma(fields)
+                        if position is not None:body['fix_valid']=position['valid']
+                except (ValueError,IndexError):body['fix_valid']=False
+            with self.db() as db:db.execute('INSERT INTO track_messages(recording,body) VALUES(?,?)',(self.active['id'],dumps(body)))
+    def import_point(self,point,historical=False):
+        key='point-'+point['id']
+        with self.db() as db:
+            if db.execute('SELECT 1 FROM recordings WHERE id=?',(key,)).fetchone():return
+        model=point['model'];reference=Reference(model);phase=(0 if point['stage']=='calibration' else -1) if historical else self.phase()['id']
+        filename=key+'.csv';directory=self.data/'recordings';directory.mkdir(exist_ok=True)
+        rows=[]
+        for sample in point['samples']:
+            a,b=reference.calculate(sample['lat'],sample['lon'])
+            row={'utc':None,'source_time':sample['time'],'segment':1,'point':point['name'],'phase':phase,'demo':bool(point.get('demo')),'model_version':fingerprint(model),'gnss_lat':sample['lat'],'gnss_lon':sample['lon'],'lp1':sample['lp1'],'lp2':sample['lp2'],'ref1':a,'ref2':b,'delta1':a-sample['lp1'],'delta2':b-sample['lp2']}
+            row['crs']=model.get('crs','legacy-unknown')
+            try:
+                p=reference.solve(sample['lp1'],sample['lp2'],sample['lat'],sample['lon']);row|={'rns_lat':p['lat'],'rns_lon':p['lon']}|vector(sample['lat'],sample['lon'],p['lat'],p['lon'])
+            except ValueError:pass
+            rows.append(row)
+        with (directory/filename).open('w',encoding='utf-8-sig',newline='') as f:
+            writer=csv.writer(f,delimiter=';',lineterminator='\n');writer.writerow(CSV_HEADERS)
+            for row in rows:writer.writerow([row.get(k) if row.get(k) is not None else '' for k in CSV_FIELDS])
+        recording={'id':key,'name':'Точка '+point['name']+' · '+('калибровка' if point['stage']=='calibration' else 'контроль'),'filename':filename,'interval':None,'phase':phase,'model':model,'model_version':fingerprint(model),'demo':bool(point.get('demo')),'status':'stopped','segment':1,'count':len(rows),'created':now(),'point':point['name'],'source':point.get('source'),'source_point':point['id']}
+        with self.db() as db:
+            db.execute('INSERT INTO recordings VALUES(?,?)',(key,dumps(recording)))
+            db.executemany('INSERT INTO readings(recording,body) VALUES(?,?)',[(key,dumps(r)) for r in rows])
+
+    def rows(self,data=None):
+        data=data or {};selected=data.get('ids');recordings=data.get('recordings',[]);points=set(data.get('points',[]))
+        if selected is not None and len(selected)>200000:raise ValueError('Выберите до 200 000 строк.')
+        with self.db() as db:
+            sql='SELECT id,recording,body FROM readings';args=[]
+            if recordings:
+                sql+=' WHERE recording IN ('+','.join('?' for _ in recordings)+')';args=list(recordings)
+            rows=db.execute(sql+' ORDER BY id',args).fetchall()
+        ids=set(int(i) for i in selected) if selected is not None else None
+        def parsed(value):
+            if not value:return None
+            try:
+                t=datetime.fromisoformat(value.replace('Z','+00:00'))
+                return (t if t.tzinfo else t.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
+            except ValueError:raise ValueError('Укажите дату и время UTC в формате ГГГГ-ММ-ДДTЧЧ:ММ:СС.')
+        start,end=parsed(data.get('start')),parsed(data.get('end'))
+        if start and end and start>end:raise ValueError('Конец интервала должен быть не раньше начала.')
+        result=[]
+        for key,record,body in rows:
+            if ids is not None and key not in ids:continue
+            r=json.loads(body)|{'id':key,'recording':record}
+            if points and r.get('point') not in points:continue
+            if data.get('phase') and r['phase']!=int(data['phase']):continue
+            moment=parsed(r.get('utc')) if start or end else None
+            if start and (not moment or moment<start):continue
+            if end and (not moment or moment>end):continue
+            result.append(r)
+        return result
+    def summary(self,data):
+        if number(data.get('threshold',50))<=0:raise ValueError('Порог ошибки должен быть положительным.')
+        rows=self.rows(data);paired=[r for r in rows if r.get('delta1') is not None and r.get('delta2') is not None]
+        metrics={}
+        for key in COLUMNS:
+            values=[r[key] for r in rows if isinstance(r.get(key),(int,float)) and not isinstance(r.get(key),bool)]
+            if not values or key in ('bearing','cog','corrected_bearing'):continue
+            metrics[key]={'count':len(values),'mean':statistics.fmean(values),'median':statistics.median(values),'sigma':statistics.pstdev(values),'min':min(values),'max':max(values)}
+        for key in ('bearing','cog','corrected_bearing'):
+            values=[r[key] for r in rows if r.get(key) is not None]
+            if values:
+                x=statistics.fmean(math.cos(math.radians(v)) for v in values);y=statistics.fmean(math.sin(math.radians(v)) for v in values);length=math.hypot(x,y)
+                mean=math.degrees(math.atan2(y,x))%360 if length>1e-10 else None
+                metrics[key]={'count':len(values),'mean':mean,'median':(statistics.median((v-mean+180)%360-180 for v in values)+mean)%360 if mean is not None else None,'sigma':math.degrees(math.sqrt(max(0,-2*math.log(min(1,length))))) if length>1e-10 else None,'min':min(values),'max':max(values)}
+        compatible=len({(r['phase'],r['model_version'],r['demo'],r.get('crs','legacy-unknown')) for r in paired})<=1
+        groups=defaultdict(list)
+        for r in paired:groups[r.get('point') or r['recording']].append(r)
+        mean1=statistics.fmean(statistics.fmean(r['delta1'] for r in group) for group in groups.values()) if groups and compatible else None
+        mean2=statistics.fmean(statistics.fmean(r['delta2'] for r in group) for group in groups.values()) if groups and compatible else None
+        positioned=[r for r in rows if r.get('north') is not None and r.get('east') is not None]
+        distances=sorted(r['distance'] for r in positioned if r.get('distance') is not None)
+        north=statistics.fmean(r['north'] for r in positioned) if positioned else None
+        east=statistics.fmean(r['east'] for r in positioned) if positioned else None
+        cloud=[]
+        for r in positioned:cloud.append({'x':r['east'],'y':r['north'],'id':r['id']})
+        spread=sorted(math.hypot(p['x']-(east or 0),p['y']-(north or 0)) for p in cloud)
+        current=self.phase()
+        return {'count':len(rows),'paired':len(paired),'metrics':metrics,'groups':len(groups),'mean1':mean1,'mean2':mean2,'phase':current,'compatible':compatible,'recommendation_phase':paired[0]['phase'] if paired and compatible else None,'warning':'' if compatible else 'Разные этапы, модели или демо/реальные данные: общая рекомендация недоступна.','north':north,'east':east,'bearing':math.degrees(math.atan2(east,north))%360 if north is not None and math.hypot(north,east)>1e-4 else None,'rms':math.sqrt(statistics.fmean(d*d for d in distances)) if distances else None,'error95':distances[math.ceil(len(distances)*.95)-1] if distances else None,'r95':spread[math.ceil(len(spread)*.95)-1] if spread else None,'cloud':cloud,'outliers':sum(d>number(data.get('threshold',50)) for d in distances),'threshold':number(data.get('threshold',50)),'suggested_delay1':current['delay1']+mean1 if mean1 is not None and paired[0]['phase']==current['id'] else None,'suggested_delay2':current['delay2']+mean2 if mean2 is not None and paired[0]['phase']==current['id'] else None}
+    def cells(self):
+        with self.db() as db:return [json.loads(r[0]) for r in db.execute('SELECT body FROM grid_cells WHERE phase=? ORDER BY cell',(self.phase()['id'],))]
+    def build(self,data,model):
+        rows=[r for r in self.rows(data) if r.get('delta1') is not None and r.get('delta2') is not None]
+        if not rows:raise ValueError('Выберите измерения с эталонными и принятыми ЛП.')
+        if len({(r['phase'],r['model_version'],r['demo'],r.get('crs','legacy-unknown')) for r in rows})!=1:raise ValueError('Для слоя выберите один этап, модель и тип данных.')
+        if rows[0]['model_version']!=fingerprint(model):raise ValueError('Модель измерений отличается от текущей модели.')
+        if data.get('baseline','after') not in ('before','after'):raise ValueError('Выберите способ вычисления остатка.')
+        common=[number(data.get('common1',0)),number(data.get('common2',0))] if data.get('baseline')=='before' else [0,0]
+        if data.get('baseline','after')=='after' and rows[0]['phase']!=self.phase()['id']:raise ValueError('Контрольные измерения должны относиться к текущему этапу задержек.')
+        groups=defaultdict(list);outside=0
+        for row in rows:
+            try:groups[self.grid.key(row['gnss_lat'],row['gnss_lon'])].append(row)
+            except ValueError:outside+=1
+        if not groups:raise ValueError('Выбранные измерения вне 50-км района сетки этого сценария.')
+        with self.lock,self.db() as db:
+            for key,group in groups.items():
+                proposal={'lp1':statistics.fmean(r['delta1'] for r in group)-common[0],'lp2':statistics.fmean(r['delta2'] for r in group)-common[1],'count':len(group),'sigma1':statistics.pstdev(r['delta1'] for r in group),'sigma2':statistics.pstdev(r['delta2'] for r in group),'rows':[r['id'] for r in group],'source_phase':group[0]['phase'],'baseline':data.get('baseline','after'),'common':common,'created':now()}
+                existing=db.execute('SELECT body FROM grid_cells WHERE cell=? AND phase=?',(key,self.phase()['id'])).fetchone()
+                cell=json.loads(existing[0]) if existing else {'cell':key,'phase':self.phase()['id'],'approved':None,'polygon':self.grid.polygon(key)}
+                cell|={'proposal':proposal,'model_version':fingerprint(model),'demo':group[0]['demo']}
+                # Existing approvals are immutable snapshots until explicitly replaced.
+                db.execute('INSERT INTO grid_cells VALUES(?,?,?) ON CONFLICT(cell,phase) DO UPDATE SET body=excluded.body',(key,self.phase()['id'],dumps(cell)))
+        self.approval_cache.clear()
+        return {'cells':self.cells(),'outside':outside}
+    def approve(self,data):
+        with self.lock,self.db() as db:
+            for key in data.get('cells',[]):
+                row=db.execute('SELECT body FROM grid_cells WHERE cell=? AND phase=?',(key,self.phase()['id'])).fetchone()
+                if not row:raise ValueError('Измеренный квадрат не найден.')
+                cell=json.loads(row[0]);cell['approved']=dict(cell['proposal'])|{'version':uuid.uuid4().hex,'approved_at':now(),'model_version':cell['model_version'],'demo':cell['demo']} if data.get('approve',True) else None
+                db.execute('UPDATE grid_cells SET body=? WHERE cell=? AND phase=?',(dumps(cell),key,self.phase()['id']))
+        self.approval_cache.clear()
+        return self.cells()
+    def options(self,data=None):
+        if data is not None:
+            if data.get('position_source') not in ('gnss','rns'):raise ValueError('Выберите источник позиции для сетки.')
+            self.settings={'apply':bool(data.get('apply')),'position_source':data['position_source']}
+        return self.settings|{'mode':'calculate' if self.grid_capture else 'apply' if self.settings['apply'] else 'off','current_cell':self.grid_cell,'status':self.grid_status}
+    def correct(self,row,model):
+        with self.lock:return self._correct(row,model)
+
+    def _correct(self,row,model):
+        result={'correction_status':'Выключено','correction1':None,'correction2':None,'grid_version':None,'cell':None}
+        if not self.settings['apply'] or row.get('lp1') is None:return result
+        cache_key=(self.phase()['id'],fingerprint(model),bool(row.get('demo')))
+        ref=Reference(model);matches=[]
+        if cache_key not in self.approval_cache:
+            compiled=[]
+            for cell in self.cells():
+                if cell['approved'] and cell['approved']['model_version']==cache_key[1] and cell['approved']['demo']==cache_key[2]:
+                    x,y=map(int,cell['cell'].split(':'));centre=self.grid.position((x+.5)*self.grid.CELL,(y+.5)*self.grid.CELL)
+                    compiled.append((cell,centre,ref.calculate(*centre)))
+            self.approval_cache[cache_key]=compiled
+        approved=self.approval_cache[cache_key]
+        if self.settings['position_source']=='gnss':
+            if row.get('gnss_lat') is None:return result|{'correction_status':'Нет ГНСС для выбора квадрата'}
+            try:key=self.grid.key(row['gnss_lat'],row['gnss_lon'])
+            except ValueError as exc:return result|{'correction_status':str(exc)}
+            for c,centre,expected in approved:
+                if c['cell']!=key:continue
+                a=c['approved']
+                try:matches.append((c,ref.solve(row['lp1']+a['lp1'],row['lp2']+a['lp2'],row['gnss_lat'],row['gnss_lon'])))
+                except ValueError:continue
+        else:
+            precise=(row['dr_lat'],row['dr_lon']) if row.get('dr_lat') is not None else None
+            if precise is None and row.get('rns_lat') is None:
+                return result|{'correction_status':'Нет однозначной позиции РНС'}
+            row_expected=ref.calculate(*precise) if precise is not None else None
+            # Blind: every approved cell tried from its own centre, gate loose enough to
+            # cover the whole cell (centre can be up to CELL*sqrt(2)/2 from any point in
+            # it). Precise (DR/GNSS-derived): a single candidate cell by grid key, tight
+            # ~80 m self-consistency gate (real measurement/model noise, not cell size).
+            def scan(items,blind):
+                found=[]
+                for c,centre,cell_expected in items:
+                    a=c['approved']
+                    reference_point=centre if blind else precise
+                    expected=cell_expected if blind else row_expected
+                    threshold=(self.grid.CELL*1.6 if blind else 80)/number(model['speed'])
+                    if any(abs(expected[i]-(row['lp1' if i==0 else 'lp2']+a['lp1' if i==0 else 'lp2']))>threshold for i in (0,1)):continue
+                    try:
+                        position=ref.solve(row['lp1']+a['lp1'],row['lp2']+a['lp2'],*reference_point)
+                        if self.grid.key(position['lat'],position['lon'])!=c['cell']:continue
+                        found.append((c,position))
+                    except ValueError:continue
+                return found
+            if precise is not None:
+                try:key=self.grid.key(*precise)
+                except ValueError as exc:return result|{'correction_status':str(exc)}
+                matches=scan([item for item in approved if item[0]['cell']==key],blind=False)
+                # A DR estimate can drift beyond the tight gate; fall back to the blind
+                # scan rather than refusing a correction DR-less operation would still find.
+                if not matches:matches=scan(approved,blind=True)
+            else:
+                matches=scan(approved,blind=True)
+        if len(matches)!=1:return result|{'correction_status':'Неоднозначный квадрат' if matches else 'Нет утверждённой поправки'}
+        c,p=matches[0];a=c['approved']
+        result|={'correction_status':'Применена','cell':c['cell'],'correction1':a['lp1'],'correction2':a['lp2'],'grid_version':a['version'],'corrected_lp1':row['lp1']+a['lp1'],'corrected_lp2':row['lp2']+a['lp2'],'corrected_lat':p['lat'],'corrected_lon':p['lon']}
+        if row.get('gnss_lat') is not None:result|={'corrected_'+k:v for k,v in vector(row['gnss_lat'],row['gnss_lon'],p['lat'],p['lon']).items()}
+        return result
+    def autonomous(self,lp1,lp2,model):
+        ref=Reference(model);solutions=[]
+        for x,y in ((0,0),(-30000,-30000),(30000,-30000),(-30000,30000),(30000,30000)):
+            seed=self.grid.position(x,y)
+            try:
+                p=ref.solve(lp1,lp2,*seed);self.grid.xy(p['lat'],p['lon'])
+                if not any(SK42_GEODESIC.Inverse(p['lat'],p['lon'],q['lat'],q['lon'])['s12']<1 for q in solutions):solutions.append(p)
+            except ValueError:continue
+        if len(solutions)!=1:raise ValueError('Автономное решение неоднозначно или вне района сценария. Проверьте центр района и ЛП.')
+        return solutions[0]
