@@ -1178,3 +1178,5 @@ select{width:max-content!important;max-width:100%!important;flex:0 1 auto!import
 .workspace-app .track-highlight-option input{min-height:0;width:auto}
 .workspace-app .track-data tr.track-suspect-row td{background:#fff0bf}
 /* radar-compact-patch:end */
+
+.workspace-app .path-properties #path-description{resize:none;box-sizing:border-box;width:100%;height:54px;font:inherit}

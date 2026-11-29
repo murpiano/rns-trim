@@ -162,5 +162,20 @@ window.OfflineChart=(()=>{
   map.on('mouseout',()=>{cursor.textContent='Курсор —';});
   return map;
  }
- return {create,smoothZoom,viewport,source,base,scale,sk42Map,limits:[[-LIMIT,-180],[LIMIT,180]]};
+ function bindTrackTime(map,line,points){
+  const formatter=new Intl.DateTimeFormat('ru-RU',{timeZone:'UTC',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  let frame=0,pointer=null,cachedZoom=null,projected=[];
+  line.bindTooltip('Время отсутствует',{sticky:true,direction:'top'});
+  line.on('mousemove',event=>{
+   pointer=event.latlng;if(frame)return;
+   frame=requestAnimationFrame(()=>{
+    frame=0;if(!pointer)return;const zoom=map.getZoom();if(zoom!==cachedZoom){projected=points.map(point=>map.project([point.lat,point.lon],zoom));cachedZoom=zoom;}const cursor=map.project(pointer,zoom);let nearest=null,distance=Infinity;
+    for(let i=0;i<points.length;i++){const position=projected[i],dx=position.x-cursor.x,dy=position.y-cursor.y,d=dx*dx+dy*dy;if(d<distance){distance=d;nearest=points[i];}}
+    const date=nearest?.utc?new Date(nearest.utc):null;
+    line.setTooltipContent(date&&!Number.isNaN(date.getTime())?formatter.format(date)+' UTC':'Время отсутствует');
+   });
+  });
+  line.on('mouseout remove',()=>{pointer=null;if(frame){cancelAnimationFrame(frame);frame=0;}});
+ }
+ return {create,smoothZoom,viewport,source,base,scale,sk42Map,bindTrackTime,limits:[[-LIMIT,-180],[LIMIT,180]]};
 })();

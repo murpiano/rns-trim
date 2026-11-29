@@ -95,7 +95,7 @@ def validate(document):
     for path in paths:
         key=path.get('id')
         if not isinstance(key,str) or not re.fullmatch(r'[a-zA-Z0-9_-]{1,80}',key) or key in ids:raise ValueError('Некорректный идентификатор пути.')
-        ids.add(key);name=text(path.get('name'),80,True);session=text(path.get('session'),100,True)
+        ids.add(key);name=text(path.get('name'),80,True);session=text(path.get('session'),100,True);description=text(path.get('description',''),2000)
         if path.get('layer','base') not in layer_ids:raise ValueError('Слой пути не найден.')
         if not isinstance(path.get('visible',True),bool) or not isinstance(path.get('deleted',False),bool):raise ValueError('Проверьте отображение пути.')
         styles=copy.deepcopy(path.get('styles') or DEFAULT_DISPLAY)
@@ -109,7 +109,7 @@ def validate(document):
         if not isinstance(geometric_factor_enabled,bool):raise ValueError('Проверьте настройку геометрического фактора.')
         if interval not in RECORDING_INTERVALS:raise ValueError('Выберите допустимую дискретность записи трека.')
         if position_source not in ('auto','gnss','rns'):raise ValueError('Проверьте источник позиции трека.')
-        clean_paths.append({'id':key,'name':name,'session':session,'layer':path.get('layer','base'),'visible':path.get('visible',True),'deleted':path.get('deleted',False),'interval':interval,'position_source':position_source,'coordinate_datum':datum,'coordinate_format':coordinate_format,'geometric_factor_enabled':geometric_factor_enabled,'styles':styles})
+        clean_paths.append({'id':key,'name':name,'description':description,'session':session,'layer':path.get('layer','base'),'visible':path.get('visible',True),'deleted':path.get('deleted',False),'interval':interval,'position_source':position_source,'coordinate_datum':datum,'coordinate_format':coordinate_format,'geometric_factor_enabled':geometric_factor_enabled,'styles':styles})
     active_path_ids={path['id'] for path in clean_paths if not path['deleted']}
     current_path=document.get('current_path')
     if current_path is not None and current_path not in active_path_ids:raise ValueError('Текущий трек не найден.')

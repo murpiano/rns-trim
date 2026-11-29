@@ -96,3 +96,14 @@ class MapWorkspaceTests(unittest.TestCase):
             with self.assertRaises(ValueError):store.save(invalid)
             self.assertEqual(saved['current_path'],'path1')
             self.assertEqual(MapWorkspace(folder).read()['paths'][0]['name'],'Промер')
+
+    def test_track_description_persists_and_old_tracks_remain_compatible(self):
+        with TemporaryDirectory() as folder:
+            store=MapWorkspace(folder);doc=store.read()
+            doc['paths']=[{'id':'track1','name':'Трек','session':'session1','description':'Описание трека'}]
+            saved=store.save(doc)
+            self.assertEqual(MapWorkspace(folder).read()['paths'][0]['description'],'Описание трека')
+            saved['paths'][0].pop('description')
+            self.assertEqual(store.save(saved)['paths'][0]['description'],'')
+            saved['paths'][0]['description']='x'*2001
+            with self.assertRaises(ValueError):store.save(saved)
