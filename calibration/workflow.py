@@ -115,7 +115,7 @@ class Works:
         if not name: raise ValueError('Введите название сценария.')
         if len(name)>80 or not -80<=lat<=80 or not -180<=lon<=180: raise ValueError('Укажите название до 80 символов и корректные координаты центра района.')
         if self.free_name(name)!=name: raise ValueError(f'Сценарий «{name}» уже существует.')
-        return self.insert({'crs':'EPSG:4284','id':uuid.uuid4().hex,'name':name,'area':str(data.get('area',''))[:150],'lat':lat,'lon':lon,'radius':50000,'created':now(),'order':self.next_order()})
+        return self.insert({'crs':'EPSG:4284','id':uuid.uuid4().hex,'name':name,'description':str(data.get('description',''))[:2000],'area':str(data.get('area',''))[:150],'lat':lat,'lon':lon,'radius':50000,'created':now(),'order':self.next_order()})
     def duplicate(self, key):
         source=self.get(key)
         if source.get('archived'):raise ValueError('Сценарий удалён. Восстановите его в списке удалённых.')
@@ -136,7 +136,7 @@ class Works:
             lat,lon,radius=(number(manifest.get(k,d)) for k,d in (('lat',self.CENTRE['lat']),('lon',self.CENTRE['lon']),('radius',50000)))
             if not -80<=lat<=80 or not -180<=lon<=180 or not 1000<=radius<=500000:raise scenarios.ScenarioFileError(scenarios.BROKEN)
             title=str(manifest.get('name') or name).strip()[:80].strip() or 'Импортированный сценарий'
-            body={'id':new,'name':self.free_name(title),'area':str(manifest.get('area',''))[:150],'lat':lat,'lon':lon,'radius':radius,'created':now(),'order':self.next_order()}
+            body={'id':new,'name':self.free_name(title),'description':str(manifest.get('description',''))[:2000],'area':str(manifest.get('area',''))[:150],'lat':lat,'lon':lon,'radius':radius,'created':now(),'order':self.next_order()}
             if manifest.get('crs')=='EPSG:4284':body['crs']='EPSG:4284'
             return self.insert(body)
         except BaseException:

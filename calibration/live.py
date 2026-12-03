@@ -22,6 +22,29 @@ def sentence(body):
     return f'${body}*{checksum:02X}'
 
 
+def reported_fix(fields):
+    """Extract coordinates even when the receiver marks the fix invalid."""
+    kind=fields[0][-3:]
+    if kind not in ('GGA','RMC'):return None
+    values=list(fields)
+    try:
+        if kind=='GGA':values[6]='1'
+        else:
+            values[2]='A'
+            if len(values)>12:values[12]='A'
+        if not values[1]:values[1]=datetime.now(timezone.utc).strftime('%H%M%S')
+        return nmea_fix(values)
+    except (ValueError,IndexError,TypeError):return None
+
+
+def reported_rma(fields):
+    """Extract the position supplied in an RMA message, regardless of validity."""
+    try:
+        if not all(fields[i] for i in (2,3,4,5)):return None
+        return {'lat':nmea_coord(fields[2],fields[3]),'lon':nmea_coord(fields[4],fields[5])}
+    except (ValueError,IndexError,TypeError):return None
+
+
 class Capture:
     def __init__(self, directory: Path, on_fix=None):
         self.on_sample = None
@@ -192,7 +215,11 @@ class Capture:
                         return
                     if fields[0][-3:]=='GGA':
                         state['satellites']=int(fields[7] or 0);state['satellites_received']=time.monotonic();state['quality']=int(fields[6] or 0)
+                    raw_reported=reported_fix(fields)
+                    state['sample_reported']=Coordinates(self.config['model']).receiver(raw_reported,'gnss',self.state.get('demo',False))
+                    state['sample_received']=time.monotonic()
                     fix = nmea_fix(fields)
+                    state['sample_valid']=fix is not None
                     fix = Coordinates(self.config['model']).receiver(fix,'gnss',self.state.get('demo',False))
                     self.latest = None if fix is None else fix | {'received': time.monotonic()}
                     if fix is not None:
@@ -225,6 +252,10 @@ class Capture:
                             self.on_sample(self.recording_fallback(fix))
                     return
                 if fields[0][-3:] in ('GGA', 'RMC'):
+                    raw_reported=reported_fix(fields)
+                    state['sample_reported']=Coordinates(self.config['model']).receiver(raw_reported,'rns',self.state.get('demo',False))
+                    state['sample_received']=time.monotonic()
+                    state['position_valid']=nmea_fix(fields) is not None
                     state['fix'] = Coordinates(self.config['model']).receiver(nmea_fix(fields),'rns',self.state.get('demo',False))
                     state['fix_received'] = time.monotonic()
                     state['reported_fix']=state['fix'];state['reported_received']=time.monotonic()
@@ -249,6 +280,8 @@ class Capture:
                 state['lp_received'] = time.monotonic()
                 state['sample_valid']=rma['valid'] if rma is not None else None
                 state['sample_reported']=state.get('reported_fix')
+                state['sample_received']=time.monotonic()
+                state['position_valid']=rma['valid'] if rma is not None else state.get('position_valid',True)
                 if rma is not None and not rma['valid'] and all(fields[i] for i in (2,3,4,5)):
                     try:
                         raw={'lat':nmea_coord(fields[2],fields[3]),'lon':nmea_coord(fields[4],fields[5])}
@@ -310,6 +343,9 @@ class Capture:
             if self.on_raw:self.on_raw('rns2', line, datetime.now(timezone.utc).isoformat(), True)
             model = self.config['model']
             if fields[0][-3:] in ('GGA', 'RMC'):
+                state['sample_reported'] = Coordinates(model).receiver(reported_fix(fields), 'rns2', self.state.get('demo', False))
+                state['sample_received']=time.monotonic()
+                state['position_valid']=nmea_fix(fields) is not None
                 state['reported_fix'] = Coordinates(model).receiver(nmea_fix(fields), 'rns2', self.state.get('demo', False))
                 state['reported_received'] = time.monotonic()
                 return
@@ -318,6 +354,9 @@ class Capture:
             if rma is not None:
                 state['reported_fix'] = Coordinates(model).receiver(rma['position'], 'rns2', self.state.get('demo', False))
                 state['reported_received'] = time.monotonic()
+                state['sample_reported']=Coordinates(model).receiver(reported_rma(fields),'rns2',self.state.get('demo',False))
+                state['sample_received']=time.monotonic()
+                state['position_valid']=rma['valid']
                 lp1, lp2 = rma['lp1'], rma['lp2']
                 valid = rma['valid']
             elif fields[0] == mapping.get('sentence'):
@@ -340,14 +379,15 @@ class Capture:
             state['error']=str(exc)
 
     def _attach_secondary(self, row):
-        rns=self.state.get('rns2',{});tolerance=number(self.config.get('tolerance',2))
+        rns=self.state.get('rns2',{});t=time.monotonic();tolerance=number(self.config.get('tolerance',2))
         if not self.config.get('rns2',{}).get('port'):return row
-        if time.monotonic()-rns.get('lp_received',-1e20)>tolerance:
-            row['rns2_quality']='missing';return row
-        row.update(rns2_lp1=rns.get('lp1'),rns2_lp2=rns.get('lp2'),rns2_quality='valid' if rns.get('sample_valid') else 'invalid')
-        p=rns.get('reported_fix') if time.monotonic()-rns.get('reported_received',-1e20)<=tolerance else None
-        if p:
-            row.update(rns2_lat=p['lat'],rns2_lon=p['lon'],rns2_raw_lat=p.get('raw_lat'),rns2_raw_lon=p.get('raw_lon'),rns2_input_datum=p.get('input_datum'))
+        lp_fresh=t-rns.get('lp_received',-1e20)<=tolerance
+        position_fresh=t-rns.get('sample_received',-1e20)<=tolerance
+        if lp_fresh:row.update(rns2_lp1=rns.get('lp1'),rns2_lp2=rns.get('lp2'))
+        p=rns.get('sample_reported') if position_fresh else None
+        if p:row.update(rns2_lat=p['lat'],rns2_lon=p['lon'],rns2_raw_lat=p.get('raw_lat'),rns2_raw_lon=p.get('raw_lon'),rns2_input_datum=p.get('input_datum'))
+        invalid=(lp_fresh and rns.get('sample_valid') is False) or (position_fresh and rns.get('position_valid') is False)
+        row['rns2_quality']='invalid' if invalid else 'valid' if lp_fresh or p else 'missing'
         return row
 
     def base_row(self, source_time):
@@ -378,17 +418,21 @@ class Capture:
                 row=self.base_row(fix['time'])
             else:
                 row={'utc':stamp.isoformat(),'source_time':stamp.strftime('%H:%M:%S.%f'),'time_source':'Время записи'}
-            row['gnss_quality']='valid' if fix else 'missing'
+            gnss=self.state.get('gnss',{});gnss_fresh=t-gnss.get('sample_received',-1e20)<=tolerance
+            if not fix and gnss_fresh and gnss.get('sample_valid') is False:fix=gnss.get('sample_reported')
+            row['gnss_quality']='invalid' if gnss_fresh and gnss.get('sample_valid') is False else 'valid' if fix else 'missing'
             if fix:
                 row|={'gnss_lat':fix['lat'],'gnss_lon':fix['lon'],'gnss_source_time':fix.get('time'),'cog':fix.get('cog'),'sog':fix.get('sog')}
                 row|=Coordinates(self.config['model']).provenance(fix)
             rns=self.state.get('rns',{});configured=bool(self.state.get('ports',{}).get('rns'))
             fresh=configured and t-rns.get('lp_received',-1e20)<=tolerance
-            if fresh:
-                row|={'lp1':rns.get('lp1'),'lp2':rns.get('lp2'),'rns_quality':'invalid' if rns.get('sample_valid') is False else 'valid' if rns.get('sample_valid') is True else 'unknown'}
-                reported=rns.get('sample_reported')
-                if reported:row|={'receiver_lat':reported['lat'],'receiver_lon':reported['lon'],'receiver_raw_lat':reported.get('raw_lat'),'receiver_raw_lon':reported.get('raw_lon'),'rns_input_datum':reported.get('input_datum')}
-            elif configured:row['rns_quality']='missing'
+            position_fresh=configured and t-rns.get('sample_received',-1e20)<=tolerance
+            if fresh:row|={'lp1':rns.get('lp1'),'lp2':rns.get('lp2')}
+            reported=rns.get('sample_reported') if position_fresh else None
+            if reported:row|={'receiver_lat':reported['lat'],'receiver_lon':reported['lon'],'receiver_raw_lat':reported.get('raw_lat'),'receiver_raw_lon':reported.get('raw_lon'),'rns_input_datum':reported.get('input_datum')}
+            if configured:
+                invalid=(fresh and rns.get('sample_valid') is False) or (position_fresh and rns.get('position_valid') is False)
+                row['rns_quality']='invalid' if invalid else 'valid' if reported or (fresh and rns.get('sample_valid') is True) else 'unknown' if fresh else 'missing'
             return self._attach_secondary(row)
 
     def emit_pair(self, pair, fix):

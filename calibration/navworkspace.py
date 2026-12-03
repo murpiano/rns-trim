@@ -10,7 +10,7 @@ import sys
 import time
 import uuid
 
-DEFAULT_DISPLAY = {role: {'visible': True, 'color': color, 'width': 2, 'line': 'solid', 'layer':'base'} for role, color in [('gnss', '#125c78'), ('rns', '#b35729'), ('rns2', '#8a5a22')]}
+DEFAULT_DISPLAY = {role: {'visible': True, 'color': color, 'width': 5, 'line': 'solid', 'layer':'base'} for role, color in [('gnss', '#125c78'), ('rns', '#b35729'), ('rns2', '#43fa00')]}
 RECORDING_INTERVALS = (1, 3, 5, 10, 30, 60, 180, 300, 600)
 
 
@@ -50,6 +50,7 @@ def validate(document):
             raise ValueError('Некорректный идентификатор или дубликат.')
         ids.add(key)
         text(item.get('name'),80)
+        text(item.get('description',''),2000)
         if not isinstance(item.get('deleted',False),bool):raise ValueError('Некорректное состояние объекта.')
     layers=document.get('layers',[])
     if not isinstance(layers,list) or len(layers)>1000:raise ValueError('Слишком много слоёв.')
@@ -59,6 +60,7 @@ def validate(document):
         if not isinstance(key,str) or not re.fullmatch(r'[a-zA-Z0-9_-]{1,80}',key) or key in ids or key=='base':raise ValueError('Некорректный идентификатор слоя.')
         ids.add(key);layer_ids.add(key)
         text(layer.get('name'),80,True)
+        text(layer.get('description',''),2000)
         if not isinstance(layer.get('visible',True),bool):raise ValueError('Проверьте видимость слоя.')
     for item in routes+points:
         if item.get('layer','base') not in layer_ids:raise ValueError('Слой объекта не найден.')
@@ -82,6 +84,7 @@ def validate(document):
             if name and name in names: raise ValueError('Точки одного маршрута не могут иметь одинаковые имена.')
             if name:names.add(name)
         text(p.get('description',''),2000)
+        text(p.get('created_at',''),40)
         if not isinstance(p.get('order'),int) or not 1<=p['order']<=100000:raise ValueError('Проверьте порядок точки.')
         if not isinstance(p.get('manager_order', p['order']), int) or not 1<=p.get('manager_order', p['order'])<=100000:raise ValueError('Проверьте порядок точки в диспетчере.')
         if not isinstance(p.get('visible', True), bool) or not isinstance(p.get('show_label', False), bool):raise ValueError('Проверьте отображение точки.')
@@ -105,18 +108,20 @@ def validate(document):
         datum=path.get('coordinate_datum','sk42');coordinate_format=path.get('coordinate_format','dms')
         if datum not in ('sk42','wgs84'):raise ValueError('Проверьте систему координат трека.')
         if coordinate_format not in ('dd','dm','dms'):raise ValueError('Проверьте формат координат трека.')
+        show_label=path.get('show_label',False)
+        if not isinstance(show_label,bool):raise ValueError('Проверьте подпись трека.')
         geometric_factor_enabled=path.get('geometric_factor_enabled',False)
         if not isinstance(geometric_factor_enabled,bool):raise ValueError('Проверьте настройку геометрического фактора.')
         if interval not in RECORDING_INTERVALS:raise ValueError('Выберите допустимую дискретность записи трека.')
         if position_source not in ('auto','gnss','rns'):raise ValueError('Проверьте источник позиции трека.')
-        clean_paths.append({'id':key,'name':name,'description':description,'session':session,'layer':path.get('layer','base'),'visible':path.get('visible',True),'deleted':path.get('deleted',False),'interval':interval,'position_source':position_source,'coordinate_datum':datum,'coordinate_format':coordinate_format,'geometric_factor_enabled':geometric_factor_enabled,'styles':styles})
+        clean_paths.append({'id':key,'name':name,'description':description,'show_label':show_label,'session':session,'layer':path.get('layer','base'),'visible':path.get('visible',True),'deleted':path.get('deleted',False),'interval':interval,'position_source':position_source,'coordinate_datum':datum,'coordinate_format':coordinate_format,'geometric_factor_enabled':geometric_factor_enabled,'styles':styles})
     active_path_ids={path['id'] for path in clean_paths if not path['deleted']}
     current_path=document.get('current_path')
     if current_path is not None and current_path not in active_path_ids:raise ValueError('Текущий трек не найден.')
     display=copy.deepcopy(display)
     for role in ('gnss','rns'):display[role].setdefault('layer','base')
-    return {'routes':[{k:r.get(k,{'deleted':False,'layer':'base','visible':True,'manager_order':index+1}.get(k,'')) for k in ('id','name','deleted','layer','visible','manager_order')} for index,r in enumerate(routes)],
-            'points':[{k:p.get(k,{'route':None,'description':'','deleted':False,'layer':'base','visible':True,'show_label':False,'manager_order':p.get('order',1)}.get(k)) for k in ('id','name','lat','lon','route','description','symbol','order','manager_order','deleted','layer','visible','show_label')} for p in points], 'layers':[{'id':l['id'],'name':l['name'].strip(),'visible':l.get('visible',True)} for l in layers], 'paths':clean_paths, 'current_path':current_path, 'display':display}
+    return {'routes':[{k:r.get(k,{'deleted':False,'layer':'base','visible':True,'manager_order':index+1}.get(k,'')) for k in ('id','name','description','deleted','layer','visible','manager_order')} for index,r in enumerate(routes)],
+            'points':[{k:p.get(k,{'route':None,'description':'','created_at':'','deleted':False,'layer':'base','visible':True,'show_label':False,'manager_order':p.get('order',1)}.get(k)) for k in ('id','name','lat','lon','route','description','created_at','symbol','order','manager_order','deleted','layer','visible','show_label')} for p in points], 'layers':[{'id':l['id'],'name':l['name'].strip(),'description':text(l.get('description',''),2000),'visible':l.get('visible',True)} for l in layers], 'paths':clean_paths, 'current_path':current_path, 'display':display}
 
 
 class MapWorkspace:

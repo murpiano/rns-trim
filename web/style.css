@@ -1180,3 +1180,14 @@ select{width:max-content!important;max-width:100%!important;flex:0 1 auto!import
 /* radar-compact-patch:end */
 
 .workspace-app .path-properties #path-description{resize:none;box-sizing:border-box;width:100%;height:54px;font:inherit}
+
+.track-analysis-options{align-items:flex-start}.track-analysis-option-group{display:flex;flex-direction:column;align-items:flex-start;gap:3px}.track-analysis-summary table{border-collapse:collapse}.track-analysis-summary th,.track-analysis-summary td{padding:2px 7px;border-bottom:1px solid #d6d8da;text-align:left;white-space:nowrap}
+
+.workspace-app .track-manager-head .track-name-head,.workspace-app .track-manager-row .track-name-cell{display:flex;align-items:center;justify-content:space-between;gap:6px;text-align:left;overflow:visible}
+.workspace-app .track-name-cell>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.workspace-app .track-name-head input,.workspace-app .track-name-cell input{width:13px;height:13px;min-height:0;flex:none;cursor:pointer}
+
+.track-label-anchor{pointer-events:none}.track-map-label{display:inline-block;white-space:nowrap;font:700 13px/1.25 'Segoe UI',Arial,sans-serif;color:#111;text-shadow:-1px -1px 1px #fff,1px -1px 1px #fff,-1px 1px 1px #fff,1px 1px 1px #fff;pointer-events:none}
+
+#settings-hotkeys{overflow:auto;padding:4px 8px;font:11px Segoe UI,Arial,sans-serif}#hotkeys-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 16px}.hotkey-row{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:26px;border-bottom:1px solid #d6d8da}.hotkey-controls{display:flex;gap:3px;flex-wrap:wrap;justify-content:flex-end}.hotkey-controls .button{min-height:22px;padding:2px 6px;font-size:11px}#settings-hotkeys p{margin:5px 0}@media(max-width:650px){#hotkeys-list{grid-template-columns:1fr}}
+
+.track-analysis-options-row{display:flex;align-items:flex-start;gap:8px;overflow-x:auto}.track-analysis-options-row>.track-analysis-options{flex:0 0 auto;flex-wrap:nowrap;gap:4px 3px}.track-analysis-options-row .track-analysis-highlight{white-space:nowrap}

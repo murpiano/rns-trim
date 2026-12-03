@@ -55,7 +55,41 @@ class RmaTests(unittest.TestCase):
         row=self.c.recording_fallback()
         self.assertEqual(row['rns2_quality'],'invalid')
         self.assertEqual(row['rns2_lp1'],689.1)
-        self.assertNotIn('rns2_lat',row)
+        self.assertAlmostEqual(row['rns2_lat'],60+5.74/60)
+
+    def test_invalid_coordinates_and_lp_are_recorded_for_all_receivers(self):
+        self.c.config['rns2']={'port':'COM3'}
+        self.c.config['model']['gnss_datum']='sk42'
+        self.c.config['model']['rns2_datum']='sk42'
+        self.c.state['ports']['rns2']='COM3'
+        record=self.app.api('/api/logger/start',{'name':'Трек','interval':1})
+        self.c.consume('gnss',sentence('GNRMC,120000.00,V,6001.740,N,02703.269,E,5.50,359.9,101126,,,N'))
+        self.c.consume('rns',sentence(BODY.replace('MRRMA,A,','MRRMA,V,')))
+        self.c.consume('rns2',sentence(BODY.replace('MRRMA,A,','MRRMA,V,')))
+        row=self.c.recording_fallback()
+        self.assertEqual([row[k] for k in ('gnss_quality','rns_quality','rns2_quality')],['invalid']*3)
+        self.assertAlmostEqual(row['gnss_lat'],60+1.74/60)
+        self.assertAlmostEqual(row['receiver_lat'],60+5.74/60)
+        self.assertAlmostEqual(row['rns2_lat'],60+5.74/60)
+        self.assertIsNone(self.c.latest)
+        self.app.measurement(row)
+        saved=self.app.workflow.track_rows(record['id'])['rows'][0]
+        for key in ('gnss_lat','receiver_lat','rns2_lat','lp1','rns2_lp1','gnss_quality','rns_quality','rns2_quality'):
+            self.assertEqual(saved[key],row[key])
+        self.app.api('/api/logger/stop',{})
+
+    def test_invalid_gga_and_rmc_keep_positions_without_inventing_lp(self):
+        self.c.config['model']['gnss_datum']='sk42'
+        self.c.config['model']['rns2_datum']='sk42'
+        self.c.config['rns2']={'port':'COM3'}
+        self.c.state['ports']['rns2']='COM3'
+        invalid=sentence('GNGGA,120000,6001.740,N,02703.269,E,0,00,99.99,,,,,,')
+        for role in ('gnss','rns','rns2'):self.c.consume(role,invalid)
+        row=self.c.recording_fallback()
+        self.assertEqual([row[k] for k in ('gnss_quality','rns_quality','rns2_quality')],['invalid']*3)
+        for key in ('gnss_lat','receiver_lat','rns2_lat'):self.assertAlmostEqual(row[key],60+1.74/60)
+        self.assertNotIn('lp1',row);self.assertNotIn('rns2_lp1',row)
+        self.assertIsNone(self.c.latest)
 
     def test_rma_sentence_decodes_td_and_reported_position(self):
         data=nmea_rma(nmea_fields(sentence(BODY)))

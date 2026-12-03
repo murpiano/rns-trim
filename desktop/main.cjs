@@ -91,7 +91,7 @@ else{
   window=new BrowserWindow({width:1500,height:1000,minWidth:900,minHeight:650,title:'RNS-Trim',icon:path.join(__dirname,'icon.png'),show:false,backgroundColor:'#eef3f5',titleBarStyle:'hidden',webPreferences:{contextIsolation:true,nodeIntegration:false,sandbox:true,devTools:true}});
   addWindowControls(window);
   const external=url=>{try{if(new URL(url).protocol==='https:')shell.openExternal(url);}catch{}};
-  window.webContents.setWindowOpenHandler(({url})=>{external(url);return {action:'deny'};});
+  window.webContents.setWindowOpenHandler(({url})=>{if(url==='rns-window:fullscreen')setImmediate(()=>{if(!window.isDestroyed())window.setFullScreen(!window.isFullScreen());});else external(url);return {action:'deny'};});
   window.webContents.on('will-navigate',(event,url)=>{if(new URL(url).origin!==origin){event.preventDefault();external(url);}});
   window.on('close',closeWindow);window.once('ready-to-show',()=>window.show());
   Menu.setApplicationMenu(null);
@@ -99,7 +99,6 @@ else{
     if(input.type!=='keyDown')return;
     const key=input.key.toLowerCase();
     if(key==='f5'||(input.control&&key==='r')){event.preventDefault();window.webContents.reloadIgnoringCache();}
-    else if(key==='f11'){event.preventDefault();window.setFullScreen(!window.isFullScreen());}
     else if(input.control&&input.shift&&key==='i'){event.preventDefault();window.webContents.toggleDevTools();}
   });
   await window.loadURL(origin+'/?desktop=1');

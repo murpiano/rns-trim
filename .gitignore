@@ -31,3 +31,6 @@ __pycache__/
 
 # Local documentation and application cache
 /docs/
+/SCIENCE.md
+/TRACK-ANALYSIS.md
+/FORMULAS.md

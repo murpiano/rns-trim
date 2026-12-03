@@ -25,7 +25,7 @@ from .emulator import Emulator
 
 ROOT = Path(__file__).resolve().parent.parent
 # Requests that make sense before a scenario is chosen.
-WITHOUT_WORK = {'/api/runtime', '/api/works', '/api/works/create', '/api/works/open', '/api/works/archive', '/api/works/restore', '/api/works/order', '/api/works/duplicate', '/api/live', '/api/live/stop', '/api/ports'}
+WITHOUT_WORK = {'/api/runtime', '/api/works', '/api/works/create', '/api/works/update', '/api/works/open', '/api/works/archive', '/api/works/restore', '/api/works/order', '/api/works/duplicate', '/api/live', '/api/live/stop', '/api/ports'}
 NO_WORK = 'Сначала выберите сценарий.'
 
 
@@ -229,6 +229,13 @@ class Application:
         if path == '/api/works/create':
             key=self.works.create(data)['id']
             return self.works.overview(self.work)|{'id':key}
+        if path == '/api/works/update':
+            work=self.works.get(str(data['id'])); name=str(data.get('name','')).strip(); description=str(data.get('description',''))
+            if not name or len(name)>80 or len(description)>2000:raise ValueError('Проверьте название и описание сценария.')
+            if self.works.free_name(name,work['id'])!=name:raise ValueError('Сценарий с таким названием уже существует.')
+            work=self.works.save(work|{'name':name,'description':description})
+            if self.work and self.work['id']==work['id']:self.work=work
+            return self.works.overview(self.work)|{'id':work['id']}
         if path == '/api/works/duplicate':
             key=self.works.duplicate(str(data['id']))['id']
             return self.works.overview(self.work)|{'id':key}
@@ -311,7 +318,7 @@ class Application:
                 record=self.workflow.import_track(name,rows,model,not bool(supplied))
                 try:
                     store=MapWorkspace(self.data);document=store.read();path_id=uuid.uuid4().hex
-                    document['paths'].append({'id':path_id,'session':record['id'],'name':name,'layer':'base','visible':True,'deleted':False})
+                    document['paths'].append({'id':path_id,'session':record['id'],'name':name,'description':metadata.get('description',''),'layer':'base','visible':True,'deleted':False})
                     store.save(document)
                 except BaseException:
                     with self.workflow.db() as db:
@@ -659,7 +666,7 @@ def handler_for(app):
                 length = int(self.headers.get('Content-Length', 0))
                 url = urlsplit(self.path)
                 limit = {'/api/charts/import': 2*1024**3, '/api/works/import': scenarios.MAX_FILE}.get(url.path, 50*1024**2)
-                if not 0 < length <= limit:
+                if length <= 0 or (url.path != '/api/track/import' and length > limit):
                     raise ValueError(f'Размер запроса должен быть до {limit//1024**2} МБ.')
                 if url.path == '/api/works/import':
                     if self.headers.get('Content-Type') != 'application/octet-stream':

@@ -159,21 +159,33 @@ class ScenarioTests(unittest.TestCase):
 
     # --- export and import --------------------------------------------------------
 
+    def test_scenario_description_can_be_edited_and_transferred(self):
+        key = self.create('Описание')
+        self.app.api('/api/works/update', {'id': key, 'name': 'Описание', 'description': 'Важные сведения'})
+        _, data = self.app.works.export(key)
+        imported = self.app.works.import_file(io.BytesIO(data))
+        self.assertEqual(imported['description'], 'Важные сведения')
+
     def test_export_and_import_keep_the_content(self):
         key, recording = self.filled()
         with self.app.workflow.db() as db: db.execute('INSERT INTO work_options VALUES(?,?)', ('logs', json.dumps({'folder': str(self.root), 'name': ''})))
+        with self.app.workflow.db() as db: db.execute('INSERT INTO rns_systems VALUES(?,?)', ('system1', json.dumps(DEFAULT_MODEL)))
+        captures = self.app.data/'captures'; captures.mkdir(exist_ok=True)
+        (captures/'20260101T010101Z-1234abcd.jsonl').write_text('capture data', encoding='utf-8')
         work, body = self.app.works.export(key)
         with zipfile.ZipFile(io.BytesIO(body)) as archive:
-            self.assertEqual(sorted(archive.namelist()), ['navigation.json', 'project.sqlite3', 'recordings/'+recording['filename'], 'scenario.json'])
+            self.assertEqual(sorted(archive.namelist()), ['captures/20260101T010101Z-1234abcd.jsonl', 'navigation.json', 'project.sqlite3', 'recordings/'+recording['filename'], 'scenario.json'])
             self.assertNotIn(str(self.root).encode(), b''.join(archive.read(n) for n in archive.namelist()))
         with TemporaryDirectory() as folder:
             other = Application(Path(folder)); imported = other.works.import_file(io.BytesIO(body))
             self.assertEqual(imported['name'], 'Исходный'); other.api('/api/works/open', {'id': imported['id']})
+            self.assertEqual((other.data/'captures'/'20260101T010101Z-1234abcd.jsonl').read_text(), 'capture data')
             self.assertEqual(len(other.workflow.rows()), 1); self.assertEqual(other.workflow.log_settings()['folder'], '')
             with other.workflow.db() as db:
                 self.assertEqual(db.execute('SELECT COUNT(*) FROM track_raw').fetchone()[0],1)
                 self.assertEqual(db.execute('SELECT COUNT(*) FROM track_messages').fetchone()[0],1)
             self.assertEqual(other.api('/api/map-workspace')['points'][0]['name'], 'Точка')
+            self.assertEqual([item['id'] for item in other.api('/api/rns-systems')['systems']], ['system1'])
             self.assertTrue(other.workflow.file_path(other.workflow.recordings()[0]).read_bytes())
             self.assertEqual(other.works.import_file(io.BytesIO(body))['name'], 'Исходный 2')
 

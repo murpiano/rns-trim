@@ -28,6 +28,7 @@ class ScenarioFileError(ValueError):
 TABLES = {
     'points': ('id TEXT PRIMARY KEY, body TEXT NOT NULL', ('id', 'body')),
     'settings': ('id INTEGER PRIMARY KEY, body TEXT NOT NULL', ('id', 'body')),
+    'rns_systems': ('id TEXT PRIMARY KEY, body TEXT NOT NULL', ('id', 'body')),
     'waypoints': ('id TEXT PRIMARY KEY, body TEXT NOT NULL', ('id', 'body')),
     'track': ('id INTEGER PRIMARY KEY, session TEXT, body TEXT NOT NULL', ('id', 'session', 'body')),
     'recordings': ('id TEXT PRIMARY KEY, body TEXT NOT NULL', ('id', 'body')),
@@ -39,6 +40,7 @@ TABLES = {
     'work_options': ('key TEXT PRIMARY KEY, body TEXT NOT NULL', ('key', 'body')),
     'processing': ('key TEXT PRIMARY KEY, body TEXT NOT NULL', ('key', 'body')),
 }
+CAPTURE_NAME = re.compile(r'[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}\.jsonl')
 CSV_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,150}\.csv')
 
 
@@ -94,6 +96,12 @@ def copy(source, target, portable=False, trusted=True):
                         new.execute(f'INSERT INTO {name} VALUES ({",".join("?"*len(columns))})', [values[c] for c in columns])
             old.rollback()
             new.commit()
+    captures = source/'captures'
+    if captures.is_dir():
+        for item in captures.iterdir():
+            if item.is_file() and CAPTURE_NAME.fullmatch(item.name):
+                (target/'captures').mkdir(exist_ok=True)
+                shutil.copyfile(item, target/'captures'/item.name)
     navigation = source/'navigation.json'
     if navigation.exists():
         document = json.loads(navigation.read_text(encoding='utf-8'))
@@ -137,7 +145,7 @@ def export(work, source):
     with TemporaryDirectory() as folder:
         root = Path(folder)
         copy(source, root, portable=True)
-        manifest = {'format': FORMAT} | {k: work[k] for k in ('name', 'area', 'lat', 'lon', 'radius', 'crs', 'created') if k in work}
+        manifest = {'format': FORMAT} | {k: work[k] for k in ('name', 'description', 'area', 'lat', 'lon', 'radius', 'crs', 'created') if k in work}
         output = io.BytesIO()
         with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as archive:
             archive.writestr('scenario.json', _dumps(manifest))
@@ -163,7 +171,8 @@ def unpack(file, target):
                     raise ValueError(BROKEN)
                 path = PurePosixPath(member.filename)
                 recording = len(path.parts) == 2 and path.parts[0] == 'recordings' and CSV_NAME.fullmatch(path.parts[1])
-                if member.filename not in ('scenario.json', 'project.sqlite3', 'navigation.json') and not recording:
+                capture = len(path.parts) == 2 and path.parts[0] == 'captures' and CAPTURE_NAME.fullmatch(path.parts[1])
+                if member.filename not in ('scenario.json', 'project.sqlite3', 'navigation.json') and not recording and not capture:
                     raise ValueError(BROKEN)
                 destination = root.joinpath(*path.parts)
                 destination.parent.mkdir(exist_ok=True)

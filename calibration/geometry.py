@@ -28,6 +28,8 @@ def validate_model(model):
         raise ValueError('Выберите эллипсоид.')
     if not isinstance(model.get('system_name','РНС'),str) or len(model.get('system_name','РНС'))>80:
         raise ValueError('Укажите название системы РНС до 80 символов.')
+    if not isinstance(model.get('description',''),str) or len(model.get('description',''))>2000:
+        raise ValueError('Описание системы РНС слишком длинное.')
     if model.get('rns_coordinate_format','dd') not in ('dd','dm','dms'):
         raise ValueError('Выберите формат координат РНС.')
     names=model.get('station_names',DEFAULT_MODEL['station_names'])

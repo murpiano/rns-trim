@@ -17,7 +17,7 @@ window.scenariosUI=(()=>{
   }
   function controls(){
     const work=find(selected);
-    for(const id of ['scenario-choose','scenario-duplicate','scenario-delete','scenario-export'])el(id).disabled=busy||!work;
+    for(const id of ['scenario-choose','scenario-edit','scenario-duplicate','scenario-delete','scenario-export'])el(id).disabled=busy||!work;
     for(const id of ['scenario-create','scenario-import','scenario-show-deleted','scenario-exit','scenario-create-save','scenario-create-close','scenario-create-cancel','scenario-deleted-close','works-close'])el(id).disabled=busy;
     el('scenario-restore').disabled=busy||!overview.deleted.some(item=>item.id===deletedSelected);
     el('works-close').hidden=!chosen();el('works-dialog').setAttribute('closedby',chosen()&&!busy?'closerequest':'none');
@@ -87,14 +87,14 @@ window.scenariosUI=(()=>{
       await window.workflowUI.opened(project);close();
     });
   }
-  function create(){el('scenario-name').value='';el('scenario-name').removeAttribute('aria-invalid');status('scenario-create-error','');openDialog('scenario-create-dialog');el('scenario-name').focus();}
+  function create(){el('scenario-create-dialog').dataset.editing='';el('scenario-create-title').textContent='Создать сценарий';el('scenario-create-save').textContent='Создать';el('scenario-name').value='';el('scenario-description').value='';el('scenario-name').removeAttribute('aria-invalid');status('scenario-create-error','');openDialog('scenario-create-dialog');el('scenario-name').focus();}
   function submitCreate(event){
     event.preventDefault();const field=el('scenario-name'),name=field.value.trim();
     run(el('scenario-create-save'),'scenario-create-error',async()=>{
       field.removeAttribute('aria-invalid');
       if(!name){field.setAttribute('aria-invalid','true');field.focus();throw Error('Введите название сценария.');}
       let result;
-      try{result=await api('/api/works/create',{name});}catch(error){field.setAttribute('aria-invalid','true');field.focus();throw error;}
+      try{const id=el('scenario-create-dialog').dataset.editing;result=await api(id?'/api/works/update':'/api/works/create',{id,name,description:el('scenario-description').value});}catch(error){field.setAttribute('aria-invalid','true');field.focus();throw error;}
       el('scenario-create-dialog').close();apply(result);reveal(result.id);status('works-error',`Сценарий «${name}» создан.`);
     });
   }
@@ -158,7 +158,7 @@ window.scenariosUI=(()=>{
     clearOnOutsideClick(el('works-dialog'),()=>{selected='';selectRow(el('scenario-list'),'');});
     clearOnOutsideClick(el('scenario-deleted-dialog'),()=>{deletedSelected='';selectRow(el('scenario-deleted-list'),'');});
     const dialog=el('works-dialog');resizers();
-    el('scenario-create').addEventListener('click',create);el('scenario-create-form').addEventListener('submit',submitCreate);
+    el('scenario-create').addEventListener('click',create);el('scenario-edit').addEventListener('click',()=>{const work=find(selected);if(!work)return;el('scenario-create-dialog').dataset.editing=work.id;el('scenario-create-title').textContent='Параметры сценария';el('scenario-create-save').textContent='Сохранить';el('scenario-name').value=work.name;el('scenario-description').value=work.description||'';status('scenario-create-error','');openDialog('scenario-create-dialog');el('scenario-name').focus();});el('scenario-create-form').addEventListener('submit',submitCreate);
     for(const id of ['scenario-create-close','scenario-create-cancel'])el(id).addEventListener('click',()=>el('scenario-create-dialog').close());
     el('scenario-create-dialog').addEventListener('cancel',event=>{if(busy)event.preventDefault();});
     el('scenario-duplicate').addEventListener('click',duplicate);el('scenario-delete').addEventListener('click',remove);el('scenario-export').addEventListener('click',exportFile);

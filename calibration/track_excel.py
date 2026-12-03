@@ -10,7 +10,6 @@ from zipfile import BadZipFile, ZipFile
 
 SS='urn:schemas-microsoft-com:office:spreadsheet'
 X='http://schemas.openxmlformats.org/spreadsheetml/2006/main'
-MAX_FILE=10*1024*1024
 
 
 def _xml(data):
@@ -36,8 +35,6 @@ def _spreadsheetml(data):
 def _xlsx(data):
     try:
         with ZipFile(BytesIO(data)) as z:
-            files=z.infolist()
-            if sum(i.file_size for i in files)>80*1024*1024 or any(i.file_size>40*1024*1024 for i in files):raise ValueError('Excel-файл слишком велик.')
             names=set(z.namelist());sheets=sorted(name for name in names if re.fullmatch(r'xl/worksheets/sheet\d+\.xml',name))
             if not sheets:raise ValueError('Таблица трека не найдена.')
             shared=[]
@@ -104,7 +101,7 @@ def _axis(cells,index,width,limit):
 def parse_track(encoded):
     try:data=base64.b64decode(encoded,validate=True)
     except Exception as exc:raise ValueError('Не удалось прочитать файл.') from exc
-    if not data or len(data)>MAX_FILE:raise ValueError('Файл трека должен быть не больше 10 МБ.')
+    if not data:raise ValueError('Файл трека пуст.')
     rows=_xlsx(data) if data.startswith(b'PK\x03\x04') else _spreadsheetml(data)
     metadata={};header_index=None
     for i,row in enumerate(rows):
@@ -112,6 +109,7 @@ def parse_track(encoded):
             if text.startswith('Модель РНС (JSON): '):
                 try:metadata['model']=json.loads(text.split(': ',1)[1])
                 except ValueError:raise ValueError('Некорректная модель РНС в файле.')
+            if text.startswith('Описание трека: '):metadata['description']=text[len('Описание трека: '):][:2000]
             if 'Система координат:' in text:metadata['datum']='wgs84' if 'WGS' in text.upper() else 'sk42'
             if text.strip().upper() in ('СК ГНСС','СК РНС'):
                 value=row.get(col+1,('',1,''))[0].upper()
