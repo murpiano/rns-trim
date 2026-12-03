@@ -9,8 +9,8 @@ class MapWorkspaceTests(unittest.TestCase):
     def test_routes_description_persistence_and_revision_conflict(self):
         with TemporaryDirectory() as folder:
             store=MapWorkspace(folder);doc=store.read();doc['routes']=[{'id':'r1','name':'Маршрут','manager_order':6,'deleted':False}]
-            doc['points']=[{'id':'p1','name':'Точка','route':'r1','lat':60.,'lon':30.,'symbol':'flag','order':1,'description':'Описание','deleted':False}]
-            saved=store.save(doc);self.assertEqual(saved['revision'],1);self.assertEqual(saved['routes'][0]['manager_order'],6);self.assertEqual(MapWorkspace(folder).read()['points'][0]['description'],'Описание')
+            doc['points']=[{'id':'p1','name':'Точка','route':'r1','lat':60.,'lon':30.,'symbol':'flag','order':1,'description':'Описание','created_at':'2026-01-01T12:00:00Z','deleted':False}]
+            saved=store.save(doc);self.assertEqual(saved['revision'],1);self.assertEqual(saved['routes'][0]['manager_order'],6);self.assertEqual(MapWorkspace(folder).read()['points'][0]['description'],'Описание');self.assertEqual(MapWorkspace(folder).read()['points'][0]['created_at'],'2026-01-01T12:00:00Z')
             with self.assertRaisesRegex(ValueError,'другом окне'):store.save(doc)
             self.assertEqual(store.read(),saved);self.assertFalse((Path(folder)/'navigation.lock').exists())
 
@@ -100,9 +100,10 @@ class MapWorkspaceTests(unittest.TestCase):
     def test_track_description_persists_and_old_tracks_remain_compatible(self):
         with TemporaryDirectory() as folder:
             store=MapWorkspace(folder);doc=store.read()
-            doc['paths']=[{'id':'track1','name':'Трек','session':'session1','description':'Описание трека'}]
+            doc['paths']=[{'id':'track1','name':'Трек','session':'session1','description':'Описание трека','show_label':True}]
             saved=store.save(doc)
             self.assertEqual(MapWorkspace(folder).read()['paths'][0]['description'],'Описание трека')
+            self.assertTrue(MapWorkspace(folder).read()['paths'][0]['show_label'])
             saved['paths'][0].pop('description')
             self.assertEqual(store.save(saved)['paths'][0]['description'],'')
             saved['paths'][0]['description']='x'*2001

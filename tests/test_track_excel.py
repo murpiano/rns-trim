@@ -31,11 +31,23 @@ class ExcelTrackImportTests(unittest.TestCase):
         result=self.app.api('/api/processing/track-analysis',{'recording':imported['session']})
         self.assertEqual(result['model'],DEFAULT_MODEL);self.assertEqual(result['summary']['rns2_delta1']['count'],1)
         self.assertEqual(result['summary']['rns2_mean_vector']['count'],1)
+    def test_track_description_is_restored(self):
+        data = track_xml().replace(b'<Worksheet', '<Worksheet'.encode(), 1).replace(b'<Table>', '<Table><Row><Cell><Data ss:Type="String">Описание трека: проверка</Data></Cell></Row>'.encode(), 1)
+        imported = self.app.api('/api/track/import', {'name': 'Тест', 'content': base64.b64encode(data).decode()})
+        path = next(p for p in self.app.api('/api/map-workspace')['paths'] if p['id'] == imported['id'])
+        self.assertEqual(path['description'], 'проверка')
+
     def test_old_excel_without_model_does_not_invent_reference_values(self):
         imported=self.do_import(False);self.assertTrue(imported['model_missing'])
         result=self.app.api('/api/processing/track-analysis',{'recording':imported['session']})
         self.assertTrue(result['model_missing']);self.assertIsNone(result['rows'][0].get('ref1'))
         self.assertIsNone(result['rows'][0].get('rns2_delta1'));self.assertIsNotNone(result['rows'][0]['rns2_distance'])
+    def test_import_track_larger_than_ten_megabytes(self):
+        data = track_xml() + b' ' * (10 * 1024 * 1024)
+        imported = self.app.api('/api/track/import', {'name': 'Большой трек', 'content': base64.b64encode(data).decode()})
+        self.assertEqual(imported['count'], 1)
+        self.assertEqual(self.app.workflow.track_rows(imported['session'])['rows'][0]['rns2_lp1'], 303)
+
     def test_rejects_invalid_excel_without_saving_recording(self):
         with self.assertRaises(ValueError):self.app.api('/api/track/import',{'name':'bad','content':base64.b64encode(b'<bad/>').decode()})
         self.assertEqual(self.app.workflow.recordings(),[])

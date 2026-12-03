@@ -12,9 +12,17 @@ window.OfflineChart=(()=>{
  }
  /* Let Leaflet transform the canvas during zoom, then redraw once. */
  function smoothZoom(map){
-  map.options.zoomSnap=.5;map.options.zoomDelta=.5;map.options.wheelPxPerZoomLevel=120;
+  map.options.zoomSnap=.1;map.options.zoomDelta=.5;map.options.wheelPxPerZoomLevel=120;
   map.scrollWheelZoom.enable();
-  return {cancel(){}};
+  const container=map.getContainer();
+  const fineWheel=event=>{
+   if(!event.ctrlKey||!event.deltaY)return;
+   event.preventDefault();event.stopPropagation();
+   const next=Math.round((map.getZoom()+(event.deltaY<0?.1:-.1))*10)/10;
+   map.setZoomAround(map.mouseEventToContainerPoint(event),next,{animate:false});
+  };
+  container.addEventListener('wheel',fineWheel,{capture:true,passive:false});
+  return {cancel(){container.removeEventListener('wheel',fineWheel,true);}};
  }
  function viewport(data){
   const polygons=[];
@@ -162,7 +170,33 @@ window.OfflineChart=(()=>{
   map.on('mouseout',()=>{cursor.textContent='Курсор —';});
   return map;
  }
- function bindTrackTime(map,line,points){
+ function trackLabelPlacement(map,points){
+  const valid=points.filter(point=>Number.isFinite(point.lat)&&Number.isFinite(point.lon));if(!valid.length)return null;
+  const timed=valid.map(point=>({point,time:point.utc?Date.parse(point.utc):NaN})).filter(item=>Number.isFinite(item.time));
+  let center=valid[Math.floor((valid.length-1)/2)];
+  if(timed.length){let min=Infinity,max=-Infinity;for(const item of timed){min=Math.min(min,item.time);max=Math.max(max,item.time);}const mid=min+(max-min)/2;center=timed.reduce((best,item)=>Math.abs(item.time-mid)<Math.abs(best.time-mid)?item:best).point;}
+  const projected=valid.map(point=>map.project([point.lat,point.lon],map.getZoom()));let x=0,y=0;for(const point of projected){x+=point.x;y+=point.y;}x/=projected.length;y/=projected.length;
+  let xx=0,xy=0,yy=0;for(const point of projected){const dx=point.x-x,dy=point.y-y;xx+=dx*dx;xy+=dx*dy;yy+=dy*dy;}
+  const angle=.5*Math.atan2(2*xy,xx-yy),left=Math.abs(Math.sin(angle)),up=Math.abs(Math.cos(angle)),sum=left+up||1;
+  return {point:center,left:left/sum,up:up/sum};
+ }
+ function drawTrackLabel(map,layer,name,points){
+  const pos=trackLabelPlacement(map,points);if(!pos)return false;
+  const text=document.createElement('span');text.className='track-map-label';text.textContent=name;
+  text.style.transform=`translate(calc(-50% - ${pos.left*50}%),calc(-50% - ${pos.up*50}%)) translate(${-pos.left*8}px,${-pos.up*8}px)`;
+  L.marker([pos.point.lat,pos.point.lon],{interactive:false,keyboard:false,icon:L.divIcon({className:'track-label-anchor',html:text,iconSize:[0,0],iconAnchor:[0,0]})}).addTo(layer);return true;
+ }
+ function escapeTooltip(value){return String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));}
+ function infoTooltip(name,description,dateText){return [name, dateText, description?'Описание: '+description:''].filter(Boolean).map(escapeTooltip).join('<br>');}
+ function bindPointInfo(map,marker,point){
+  const formatter=new Intl.DateTimeFormat('ru-RU',{timeZone:'UTC',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  const date=point.created_at?new Date(point.created_at):null,dateText=date&&!Number.isNaN(date.getTime())?formatter.format(date)+' UTC':'Дата и время отсутствуют';
+  const tooltip=L.tooltip({direction:'top',sticky:true,offset:[0,-8]}).setContent(infoTooltip(point.name||'Точка',point.description,dateText));
+  marker.on('mouseover',event=>tooltip.setLatLng(event.latlng).addTo(map));
+  marker.on('mousemove',event=>tooltip.setLatLng(event.latlng));
+  marker.on('mouseout remove',()=>map.removeLayer(tooltip));
+ }
+ function bindTrackTime(map,line,points,path){
   const formatter=new Intl.DateTimeFormat('ru-RU',{timeZone:'UTC',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'});
   let frame=0,pointer=null,cachedZoom=null,projected=[];
   line.bindTooltip('Время отсутствует',{sticky:true,direction:'top'});
@@ -172,10 +206,11 @@ window.OfflineChart=(()=>{
     frame=0;if(!pointer)return;const zoom=map.getZoom();if(zoom!==cachedZoom){projected=points.map(point=>map.project([point.lat,point.lon],zoom));cachedZoom=zoom;}const cursor=map.project(pointer,zoom);let nearest=null,distance=Infinity;
     for(let i=0;i<points.length;i++){const position=projected[i],dx=position.x-cursor.x,dy=position.y-cursor.y,d=dx*dx+dy*dy;if(d<distance){distance=d;nearest=points[i];}}
     const date=nearest?.utc?new Date(nearest.utc):null;
-    line.setTooltipContent(date&&!Number.isNaN(date.getTime())?formatter.format(date)+' UTC':'Время отсутствует');
+    const dateText=date&&!Number.isNaN(date.getTime())?formatter.format(date)+' UTC':'Время отсутствует';
+    line.setTooltipContent(path?infoTooltip(path.name,path.description,dateText):dateText);
    });
   });
   line.on('mouseout remove',()=>{pointer=null;if(frame){cancelAnimationFrame(frame);frame=0;}});
  }
- return {create,smoothZoom,viewport,source,base,scale,sk42Map,bindTrackTime,limits:[[-LIMIT,-180],[LIMIT,180]]};
+ return {create,smoothZoom,viewport,source,base,scale,sk42Map,bindTrackTime,bindPointInfo,trackLabelPlacement,drawTrackLabel,limits:[[-LIMIT,-180],[LIMIT,180]]};
 })();
