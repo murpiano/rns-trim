@@ -816,7 +816,10 @@ function autoDetectCoordFormat(str){const s=String(str||'');if(/″|″|''/.test
   try{const value=await api('/api/grid/view',{lat:c.lat,lon:c.lng,half:8,map_coordinates:true});if(version!==epoch||!gridShown)return;gridLayer.clearLayers();
    const labelZoom=gridZoomFloor(value.lat_step)+2;
    for(const cell of value.cells){L.polygon(cell.polygon,{color:cell.approved?'#24704e':'#7f998d',weight:1,fillOpacity:cell.approved?.08:0,interactive:false}).addTo(gridLayer);
-    if(cell.approved&&map.getZoom()>=labelZoom){const mid=L.polygon(cell.polygon).getBounds().getCenter();const content=document.createElement('div');content.className='grid-cell-label';for(const n of [cell.approved.lp1,cell.approved.lp2]){const span=document.createElement('span');span.textContent=format(n);content.append(span);}L.marker(mid,{interactive:false,icon:L.divIcon({className:'',html:content,iconSize:[76,30],iconAnchor:[38,15]})}).addTo(gridLayer);}}
+    if(cell.approved&&map.getZoom()>=labelZoom){const mid=L.polygon(cell.polygon).getBounds().getCenter();const content=document.createElement('div');content.className='grid-cell-label';
+     // The square's own name first, then what to enter: LP1 red above, LP2 green below.
+     const title=document.createElement('span');title.className='grid-cell-name';title.textContent=cell.cell;content.append(title);
+     for(const [i,n] of [cell.approved.lp1,cell.approved.lp2].entries()){const span=document.createElement('span');span.className=i?'grid-lp2':'grid-lp1';span.textContent=format(n);content.append(span);}L.marker(mid,{interactive:false,icon:L.divIcon({className:'',html:content,iconSize:[82,44],iconAnchor:[41,22]})}).addTo(gridLayer);}}
   }catch(e){error(e.message);}
  }
  function showGrid(){switchView('map');gridShown=true;el('map-show-grid').checked=true;setFollow(false);const p=lastFix;if(p?.map_position)map.setView(latlng(p),gridZoomFloor(work?.lat_step)+3,{animate:false});else if(work?.crs==='EPSG:4284')run(async()=>{const value=await api('/api/map/convert',{points:[work]});map.setView([value.points[0].lat,value.points[0].lon],gridZoomFloor(work?.lat_step)+3,{animate:false});await refreshGrid();});resize();refreshGrid();}

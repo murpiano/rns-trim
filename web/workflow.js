@@ -52,7 +52,7 @@ window.workflowUI=(()=>{
   async function calculate(){
     const requested=filters(),result=await api('/api/analysis',requested);if(JSON.stringify(requested)!==JSON.stringify(filters())){notice('Выбор данных изменился. Повторите расчёт.');return;}summary=result;const s=summary;
     el('analysis-recommendation').textContent=(s.warning||s.mean1==null)?'Нет совместимых парных измерений для рекомендации. '+s.warning:`По ${s.groups} точкам, ${s.paired} парам. Поправка = эталон − РНС. ${s.suggested_delay1==null?'Измерения другого этапа: итоговую задержку не рассчитываем.':''}`;
-    el('analysis-delay-rows').innerHTML=[1,2].map(i=>`<tr><th>ЛП${i}</th><td>${escapeHTML(format(s.phase['delay'+i],false))}</td><td>${escapeHTML(format(s['mean'+i]))}</td><td>${escapeHTML(format(s['suggested_delay'+i],false))}</td></tr>`).join('');
+    el('analysis-delay-rows').innerHTML=[1,2].map(i=>`<tr><th>ЛП${i}</th><td>${escapeHTML(format(s.phase['delay'+i],false))}</td><td>${escapeHTML(format(s['mean'+i]))}</td><td>${escapeHTML(format(s['station_delay'+i],false))}</td><td>${escapeHTML(format(s['grid_rest'+i]))}</td></tr>`).join('');
     el('grid-common1').value=s.mean1??0;el('grid-common2').value=s.mean2??0;
     const stats=[['Измерений',s.count],['Пар с ЛП',s.paired],['Смещение на север, м',format(s.north)],['Смещение на восток, м',format(s.east)],['Курс ГНСС → РНС, °',format(s.bearing,false,3)],['За порогом '+format(s.threshold,false,3)+' м',s.outliers],['RMS ошибки, м',format(s.rms,false,3)],['95% ошибок, м',format(s.error95,false,3)],['R95 относительно среднего, м',format(s.r95,false,3)]];
     el('analysis-error-stats').innerHTML=stats.map(([k,v])=>`<dt>${escapeHTML(k)}</dt><dd>${escapeHTML(v)}</dd>`).join('');
@@ -141,7 +141,11 @@ window.workflowUI=(()=>{
     el('analysis-body').addEventListener('change',event=>{const key=Number(event.target.dataset.row);if(!key)return;event.target.checked?selected.add(key):selected.delete(key);el('analysis-scope').value='selected';selectionChanged();});
     bind('analysis-select-page',()=>{rows.forEach(r=>selected.add(r.id));el('analysis-scope').value='selected';el('analysis-body').querySelectorAll('input').forEach(c=>c.checked=true);selectionChanged();});bind('analysis-clear-selection',()=>{selected.clear();el('analysis-body').querySelectorAll('input').forEach(c=>c.checked=false);selectionChanged();});el('analysis-scope').addEventListener('change',selectionChanged);
     el('analysis-table-tab').addEventListener('click',()=>analysisTab(false));el('analysis-cloud-tab').addEventListener('click',()=>analysisTab(true));
-    bind('phase-open',async()=>{await loadInfo();const p=info.phases.at(-1);el('phase-delay1').value=summary?.suggested_delay1??p.delay1;el('phase-delay2').value=summary?.suggested_delay2??p.delay2;el('phase-common1').value=summary?.mean1??0;el('phase-common2').value=summary?.mean2??0;el('phase-error').textContent='';el('phase-dialog').showModal();});
+    bind('phase-open',async()=>{await loadInfo();const p=info.phases.at(-1);// The station takes tenths, so the dialog offers the rounded value and declares
+      // as removed exactly what the dial moved by.
+      el('phase-delay1').value=summary?.station_delay1??p.delay1;el('phase-delay2').value=summary?.station_delay2??p.delay2;
+      el('phase-common1').value=summary?.station_delay1==null?0:Number((summary.station_delay1-p.delay1).toFixed(4));
+      el('phase-common2').value=summary?.station_delay2==null?0:Number((summary.station_delay2-p.delay2).toFixed(4));el('phase-error').textContent='';el('phase-dialog').showModal();});
     el('phase-form').addEventListener('submit',event=>{event.preventDefault();action(el('phase-save'),'phase-error',async()=>{await api('/api/phase',{name:el('phase-name').value,delay1:numeric('phase-delay1','phase-error'),delay2:numeric('phase-delay2','phase-error'),common1:numeric('phase-common1','phase-error'),common2:numeric('phase-common2','phase-error')});el('phase-dialog').close();await loadInfo();notice('Введённые задержки сохранены как новый этап. Применение старого слоя выключено.');});});
     bind('grid-refresh',loadGrid,'grid-error');
     for(const id of ['grid-lat-step','grid-lon-step','grid-radius','grid-centre-lat','grid-centre-lon'])el(id).addEventListener('input',()=>{areaDirty=true;});

@@ -176,6 +176,13 @@ class Works:
         return path
 
 
+# A station's delay dial takes tenths of a microsecond and nothing finer, so every
+# value meant to be entered there is kept to a tenth. What the dial cannot take is not
+# lost: it stays inside the squares, which the receiver does take to a hundredth.
+STATION_STEP=.1
+def tenths(value):
+    return round(round(number(value)/STATION_STEP)*STATION_STEP,1)
+
 # Cell steps a scenario may ask for, in degrees. The upper bound follows from the
 # measured spatial gradient of the correction (about 0.13-0.22 us per 100 km): a
 # wider cell blurs more than the drift it removes. The lower bound is one minute,
@@ -639,7 +646,15 @@ class Workflow:
         for r in positioned:cloud.append({'x':r['east'],'y':r['north'],'id':r['id']})
         spread=sorted(math.hypot(p['x']-(east or 0),p['y']-(north or 0)) for p in cloud)
         current=self.phase()
-        return {'count':len(rows),'paired':len(paired),'metrics':metrics,'groups':len(groups),'mean1':mean1,'mean2':mean2,'phase':current,'compatible':compatible,'recommendation_phase':paired[0]['phase'] if paired and compatible else None,'warning':'' if compatible else 'Разные этапы, модели или демо/реальные данные: общая рекомендация недоступна.','north':north,'east':east,'bearing':math.degrees(math.atan2(east,north))%360 if north is not None and math.hypot(north,east)>1e-4 else None,'rms':math.sqrt(statistics.fmean(d*d for d in distances)) if distances else None,'error95':distances[math.ceil(len(distances)*.95)-1] if distances else None,'r95':spread[math.ceil(len(spread)*.95)-1] if spread else None,'cloud':cloud,'outliers':sum(d>number(data.get('threshold',50)) for d in distances),'threshold':number(data.get('threshold',50)),'suggested_delay1':current['delay1']+mean1 if mean1 is not None and paired[0]['phase']==current['id'] else None,'suggested_delay2':current['delay2']+mean2 if mean2 is not None and paired[0]['phase']==current['id'] else None}
+        # What to set on the station is the suggestion rounded to a tenth; the rest of
+        # the mean stays in the squares rather than being dropped.
+        suggested=[current['delay'+str(i+1)]+mean if mean is not None and paired and paired[0]['phase']==current['id'] else None
+                   for i,mean in enumerate((mean1,mean2))]
+        station=[None if value is None else tenths(value) for value in suggested]
+        rest=[None if value is None else round(mean-(value-current['delay'+str(i+1)]),4)
+              for i,(value,mean) in enumerate(zip(station,(mean1,mean2)))]
+        return {'count':len(rows),'paired':len(paired),'metrics':metrics,'groups':len(groups),'mean1':mean1,'mean2':mean2,'phase':current,'compatible':compatible,'recommendation_phase':paired[0]['phase'] if paired and compatible else None,'warning':'' if compatible else 'Разные этапы, модели или демо/реальные данные: общая рекомендация недоступна.','north':north,'east':east,'bearing':math.degrees(math.atan2(east,north))%360 if north is not None and math.hypot(north,east)>1e-4 else None,'rms':math.sqrt(statistics.fmean(d*d for d in distances)) if distances else None,'error95':distances[math.ceil(len(distances)*.95)-1] if distances else None,'r95':spread[math.ceil(len(spread)*.95)-1] if spread else None,'cloud':cloud,'outliers':sum(d>number(data.get('threshold',50)) for d in distances),'threshold':number(data.get('threshold',50)),'suggested_delay1':suggested[0],'suggested_delay2':suggested[1],
+                'station_delay1':station[0],'station_delay2':station[1],'grid_rest1':rest[0],'grid_rest2':rest[1]}
     def fit_area(self):
         """Centre and radius that cover every recorded GNSS position of the scenario.
 
@@ -747,6 +762,11 @@ class Workflow:
         if rows[0]['model_version']!=fingerprint(model):raise ValueError('Модель измерений отличается от текущей модели.')
         if data.get('baseline','after') not in ('before','after'):raise ValueError('Выберите способ вычисления остатка.')
         common=[number(data.get('common1',0)),number(data.get('common2',0))] if data.get('baseline')=='before' else [0,0]
+        # Only a tenth can have been removed at a station, so only a tenth can be
+        # declared here. A finer number would mean the squares were built against a
+        # setting the station cannot hold.
+        if any(abs(value-tenths(value))>1e-9 for value in common):
+            raise ValueError('Снято на станциях — целые десятые микросекунды: станция мельче не принимает.')
         if data.get('baseline','after')=='after' and rows[0]['phase']!=self.phase()['id']:raise ValueError('Контрольные измерения должны относиться к текущему этапу задержек.')
         groups=defaultdict(list);outside=0
         for row in rows:
