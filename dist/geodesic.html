@@ -1190,6 +1190,9 @@ select{width:max-content!important;max-width:100%!important;flex:0 1 auto!import
 
 .track-analysis-options-row{display:flex;align-items:flex-start;gap:8px;overflow-x:auto}.track-analysis-options-row>.track-analysis-options{flex:0 0 auto;flex-wrap:nowrap;gap:4px 3px}.track-analysis-options-row .track-analysis-highlight{white-space:nowrap}
 
+.map-display-menu>div[hidden]{display:none}
+.workspace-app:has(#measurement-view:not([hidden])) #map-view .map-display-menu{display:none}
+
 </style><style>
 /* required styles */
 
@@ -1977,6 +1980,37 @@ svg.leaflet-image-layer.leaflet-interactive path {
 
 .geodesic-app.factor-embedded .task-results dt{font:400 12px Segoe UI,Arial,sans-serif;color:var(--ink)}.geodesic-app.factor-embedded .task-results dd{font:600 14px Segoe UI,Arial,sans-serif}.geodesic-app.factor-embedded .task-results>div{padding:5px 0}
 
+</style><style>
+/* Canonical map actions, shared by the desktop and both offline map pages. */
+html body .map-controls-toolbar .map-control,
+html body .map-controls-menu > .map-control-summary {
+ box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;
+ height:27px;min-height:27px;margin:0;padding:3px 8px;
+ border:1px solid #aeb2b6;border-radius:3px;background:#f5f5f5;color:#111;
+ font:400 11px/1.2 'Segoe UI',Arial,sans-serif;letter-spacing:normal;
+ text-decoration:none;box-shadow:none;cursor:pointer;white-space:nowrap;
+}
+html body .map-controls-toolbar .map-ship-control{width:80px;gap:5px}
+html body .map-controls-toolbar .map-world-control{width:82px}
+html body .map-controls-toolbar .ship-follow-checkbox{
+ flex:none;width:15px;height:15px;min-height:0;margin:0;padding:0;accent-color:var(--primary);
+}
+html body .map-controls-menu{top:42px;right:8px;margin:0;padding:0;box-sizing:border-box;width:140px;min-width:140px;max-width:140px;
+ border:1px solid #aeb2b6;border-radius:3px;background:#f5f5f5;box-shadow:none;
+ font:400 11px/1.2 'Segoe UI',Arial,sans-serif;
+}
+html body .map-controls-menu > .map-control-summary{
+ display:flex;width:100%;height:27px;min-height:27px;border:0;border-radius:2px;list-style:none;
+}
+html body .map-controls-menu > .map-control-summary::-webkit-details-marker{display:none}
+html body .map-controls-menu > .map-control-summary::after{content:' ▾'}
+html body .map-controls-menu[open] > .map-control-summary::after{content:' ▴'}
+html body .map-control:hover:not(:disabled),
+html body .map-controls-menu > .map-control-summary:hover{background:#d1dfe1}
+html body .map-control:focus-visible,
+html body .map-ship-control:focus-within,
+html body .map-control-summary:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+
 </style></head><body class="factor-app geodesic-app"><form id="geodesic-form" novalidate><main class="factor-layout"><section class="panel result-panel" aria-labelledby="task-title"><div class="section-heading"><h2 id="task-title">Геодезическая задача</h2><button id="use-current-position" data-initialize disabled type="button" class="text-button">Вставить место судна в точку 1</button></div><fieldset id="coordinate-format" class="format-switch"><legend>Формат координат</legend><div class="format-options">
 <label for="format-dms"><input id="format-dms" name="coordinate-format" type="radio" value="dms" class="visually-hidden" data-initialize disabled><span><b>ГГ° ММ′ СС″</b><small>Секунды</small></span></label>
 <label for="format-dm"><input id="format-dm" name="coordinate-format" type="radio" value="dm" checked class="visually-hidden" data-initialize disabled><span><b>ГГ° ММ,мм′</b><small>Доли минуты</small></span></label>
@@ -1987,7 +2021,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
 <p id="form-error" class="field-error" role="alert"></p><div id="result-announcement" class="visually-hidden" role="status" aria-live="polite"></div>
 <dl class="task-results"><div><dt>Направление 1 → 2</dt><dd id="bearing">—</dd></div><div><dt>Расстояние</dt><dd id="distance">—</dd></div><div><dt>Отшествие по широте</dt><dd id="north">—</dd></div><div><dt>Отшествие по долготе</dt><dd id="east">—</dd></div></dl>
 <p class="task-signs">+ север / восток · − юг / запад</p></section>
-<section class="map-panel chart-frame" aria-label="Карта двух точек"><div class="map-floating-tools"><button id="fit-map" type="button" class="button" disabled>К точкам</button><button id="world-map" data-initialize disabled type="button" class="button">Весь мир</button></div><details class="map-display-menu calculator-display"><summary>Отображение</summary><div><label><input id="geodesic-show-line" type="checkbox" aria-label="Линия между точками" checked> Линия</label><label><input id="geodesic-show-points" type="checkbox" aria-label="Точки" checked> Точки</label></div></details><div id="geometry" class="factor-map" role="region" aria-label="Точки 1 и 2 на карте СК-42" tabindex="0"></div><div class="map-data-strip"><span id="map-state">СК-42</span><span id="map-cursor" class="map-cursor">Курсор —</span></div></section></main></form><script>
+<section class="map-panel chart-frame" aria-label="Карта двух точек"><div class="map-floating-tools"><button id="geodesic-focus-ship" type="button" class="button" data-initialize disabled hidden>Судно</button><button id="fit-map" type="button" class="button" disabled>К точкам</button><button id="world-map" data-initialize disabled type="button" class="button">Весь мир</button></div><details class="map-display-menu calculator-display"><summary>Отображение</summary><div><label><input id="geodesic-show-line" type="checkbox" aria-label="Линия между точками" checked> Линия</label><label><input id="geodesic-show-points" type="checkbox" aria-label="Точки" checked> Точки</label></div></details><div id="geometry" class="factor-map" role="region" aria-label="Точки 1 и 2 на карте СК-42" tabindex="0"></div><div class="map-data-strip"><span id="map-state">СК-42</span><span id="map-cursor" class="map-cursor">Курсор —</span></div></section></main></form><script>
 /* GeographicLib 2.2.0
 The MIT License (MIT).
 
@@ -2588,14 +2622,14 @@ window.createScenarioLayer=function(map){
    const headers={'X-Work-Id':id},[workspace,systems]=await Promise.all(['/api/map-workspace','/api/rns-systems'].map(async url=>{const r=await fetch(url,{headers});if(!r.ok)throw Error('Не удалось загрузить карту сценария');return r.json();}));
    for(const path of workspace.paths||[]){if(path.deleted||!path.session||path.session.startsWith('pending_'))continue;let cache=tracks.get(path.session);if(!cache){cache={rows:[],after:0};tracks.set(path.session,cache);}let more=true;while(more){const response=await fetch('/api/track/rows?session='+encodeURIComponent(path.session)+'&after='+cache.after+'&datum=sk42',{headers}),data=await response.json();if(!response.ok)throw Error('Не удалось загрузить трек');cache.rows.push(...data.rows);if(data.rows.length)cache.after=data.rows.at(-1).id;more=data.more&&data.rows.length>0;}}
    const pos=window.parent.navigationUI?.shipPosition?.();let ship=null;if(pos&&checked('ship')){const response=await fetch('/api/map/convert',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({points:[pos],direction:'to-sk42'})});if(response.ok)ship=(await response.json()).points[0];}
-   const receivers=window.parent.navigationUI?.receiverPositions?.()||[],heading=window.parent.navigationUI?.shipCourse?.()||0,flags=['routes','points','stations','baselines','gnss-track','rns-track','rns2-track','ship'].map(checked),next=JSON.stringify([id,workspace,systems,flags,receivers,[...tracks].map(([k,v])=>[k,v.after]),ship,heading,localStorage.getItem('map-base-layer-visible')]);if(next===signature)return;signature=next;layer.clearLayers();
+   const sourcePositions=window.parent.navigationUI?.instrumentPositions?.()||[];let receivers=[];if(sourcePositions.length){const response=await fetch('/api/map/convert',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({points:sourcePositions.map(p=>p.map_position),direction:'to-sk42'})});if(response.ok)receivers=(await response.json()).points.map((p,i)=>({...sourcePositions[i],...p}));}const heading=window.parent.navigationUI?.shipCourse?.()||0,flags=['routes','points','stations','baselines','gnss-track','rns-track','rns2-track','ship'].map(checked),next=JSON.stringify([id,workspace,systems,flags,receivers,[...tracks].map(([k,v])=>[k,v.after]),ship,heading,localStorage.getItem('map-base-layer-visible')]);if(next===signature)return;signature=next;layer.clearLayers();
    const visible=id=>(id||'base')==='base'?localStorage.getItem('map-base-layer-visible')!=='false':workspace.layers?.find(l=>l.id===id)?.visible!==false;
    const points=(workspace.points||[]).filter(p=>!p.deleted&&p.visible!==false&&visible(p.layer)),routes=(workspace.routes||[]).filter(r=>!r.deleted&&r.visible!==false&&visible(r.layer));
    if(checked('routes'))for(const route of routes){const ps=points.filter(p=>p.route===route.id).sort((a,b)=>a.order-b.order);if(ps.length>1)L.polyline(ps.map(p=>[p.lat,p.lon]),{color:'#788f9a',weight:1.5,interactive:false,className:'scenario-route'}).addTo(layer);}
    if(checked('points'))for(const p of points){const route=p.route&&routes.find(r=>r.id===p.route);if(p.route&&!route)continue;const text=route?String((workspace.points||[]).filter(q=>!q.deleted&&q.route===p.route&&(q.layer||'base')===(p.layer||'base')).sort((a,b)=>a.order-b.order).findIndex(q=>q.id===p.id)+1):({circle:'●',square:'■',diamond:'◆',flag:'⚑',triangle:'▲',star:'★',pin:'⌖',anchor:'⚓',buoy:'◉'}[(p.symbol||'circle').split(':')[0]]||'●'),node=name(text);node.className=route?'waypoint-symbol route-map-point':'plain-point-symbol';node.style.color=(p.symbol||'').split(':')[1]||'#202020';const marker=L.marker([p.lat,p.lon],{icon:L.divIcon({className:'',html:node,iconSize:[25,25],iconAnchor:[12,12]}),interactive:true}).addTo(layer);OfflineChart.bindPointInfo(map,marker,p);if(p.show_label&&p.name)marker.bindTooltip(name(p.name),{permanent:true,direction:'right',className:'route-point-label',offset:[18,0]});}
    for(const item of systems.systems||[]){if(item.visible===false||!visible(item.layer))continue;const m=item.model,ps=['master','slave1','slave2'].map(k=>m[k]);if(ps.some(p=>!p))continue;if(checked('baselines'))for(const p of ps.slice(1))L.polyline([[ps[0].lat,ps[0].lon],[p.lat,p.lon]],{color:'#000',weight:2,interactive:false}).addTo(layer);if(checked('stations'))ps.forEach((p,i)=>{const icon=L.divIcon({className:'factor-rns-station',html:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 23 22H1Z" fill="#000"/></svg>',iconSize:[28,28],iconAnchor:[14,14]});L.marker([p.lat,p.lon],{icon,keyboard:false,interactive:false}).bindTooltip(name(m.station_names?.[['master','slave1','slave2'][i]]||['ВЩ','ВМ1','ВМ2'][i]),{permanent:true,direction:'right',className:'factor-rns-label',offset:[20,0]}).addTo(layer);});}
    for(const path of workspace.paths||[]){if(path.deleted||path.visible===false||!visible(path.layer))continue;let labelPlaced=false;for(const role of ['gnss','rns','rns2']){const style=path.styles?.[role]||{visible:true,color:role==='gnss'?'#125c78':role==='rns2'?'#8a5a22':'#b35729',width:2,line:'solid'};if(style.visible===false||!visible(style.layer||path.layer)||!checked(role+'-track'))continue;const parts=new Map();let gap=0;for(const row of tracks.get(path.session)?.rows||[]){const key=role==='gnss'?'gnss':role==='rns2'?'rns2':'receiver',lat=row[key+'_lat'],lon=row[key+'_lon'];if(lat==null||lon==null){gap++;continue;}const segment=(row.segment||1)+':'+gap;if(!parts.has(segment))parts.set(segment,[]);parts.get(segment).push({lat,lon,utc:row.utc});}for(const points of parts.values()){if(points.length>1){const line=L.polyline(points.map(p=>[p.lat,p.lon]),{color:style.color,weight:style.width,opacity:.8,dashArray:style.line==='dashed'?'8 6':style.line==='dotted'?'2 5':null}).addTo(layer);OfflineChart.bindTrackTime(map,line,points,path);}}if(path.show_label&&!labelPlaced)labelPlaced=OfflineChart.drawTrackLabel(map,layer,path.name,[...parts.values()].flat());}}
-   for(const p of receivers)L.circleMarker([p.lat,p.lon],{radius:5,color:'#000000',fillColor:p.color,weight:2,fillOpacity:.65,interactive:false}).addTo(layer);
+   for(const p of receivers)L.circleMarker([p.lat,p.lon],{radius:5,color:'#000000',fillColor:p.color,weight:2,fillOpacity:.65}).bindTooltip(window.parent.navigationUI.positionTooltip(p)).addTo(layer);
    if(ship){const icon=L.divIcon({className:'',html:`<svg viewBox="0 0 24 34" class="ship-symbol" style="transform:rotate(${Number(heading)||0}deg)" aria-hidden="true"><path d="M12 2L22 29 12 24 2 29Z"/></svg>`,iconSize:[36,51],iconAnchor:[18,25]});L.marker([ship.lat,ship.lon],{icon,interactive:false}).addTo(layer);}
   }catch(error){console.error(error);}finally{busy=false;}
  }
@@ -2655,6 +2689,7 @@ window.createScenarioLayer=function(map){
   for(const [prefix,values] of [['first',secondValues],['second',firstValues]])for(const [suffix,value] of Object.entries(values)){const field=$(prefix+'-'+suffix);if(field)field.value=value;}
   clear();try{inputs.readPosition('first');inputs.readPosition('second');calculate();}catch{};
  });
+ if(embedded){map.on('dragstart',()=>window.parent.MapDisplay?.follow(false));$('geodesic-focus-ship').hidden=false;window.parent.MapDisplay?.mount(document.querySelector('.map-display-menu'),{prefix:'geodesic-scenario',specials:[{title:'Задача',items:[[$('geodesic-show-line'),'Линия'],[$('geodesic-show-points'),'Точки']]}],onChange:()=>window.refreshScenarioMap?.()});window.parent.MapDisplay?.bindFollow($('geodesic-focus-ship'));}
  $('world-map').addEventListener('click',()=>map.fitBounds(window.OfflineChart.limits,{animate:false}));$('fit-map').addEventListener('click',fit);
  document.querySelectorAll('[data-initialize]').forEach(e=>e.disabled=false);
  new ResizeObserver(()=>map.invalidateSize({pan:false})).observe($('geometry'));

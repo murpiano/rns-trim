@@ -1188,3 +1188,6 @@ select{width:max-content!important;max-width:100%!important;flex:0 1 auto!import
 #settings-hotkeys{overflow:auto;padding:4px 8px;font:11px Segoe UI,Arial,sans-serif}#hotkeys-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 16px}.hotkey-row{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:26px;border-bottom:1px solid #d6d8da}.hotkey-controls{display:flex;gap:3px;flex-wrap:wrap;justify-content:flex-end}.hotkey-controls .button{min-height:22px;padding:2px 6px;font-size:11px}#settings-hotkeys p{margin:5px 0}@media(max-width:650px){#hotkeys-list{grid-template-columns:1fr}}
 
 .track-analysis-options-row{display:flex;align-items:flex-start;gap:8px;overflow-x:auto}.track-analysis-options-row>.track-analysis-options{flex:0 0 auto;flex-wrap:nowrap;gap:4px 3px}.track-analysis-options-row .track-analysis-highlight{white-space:nowrap}
+
+.map-display-menu>div[hidden]{display:none}
+.workspace-app:has(#measurement-view:not([hidden])) #map-view .map-display-menu{display:none}

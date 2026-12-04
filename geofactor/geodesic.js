@@ -50,6 +50,7 @@
   for(const [prefix,values] of [['first',secondValues],['second',firstValues]])for(const [suffix,value] of Object.entries(values)){const field=$(prefix+'-'+suffix);if(field)field.value=value;}
   clear();try{inputs.readPosition('first');inputs.readPosition('second');calculate();}catch{};
  });
+ if(embedded){map.on('dragstart',()=>window.parent.MapDisplay?.follow(false));$('geodesic-focus-ship').hidden=false;window.parent.MapDisplay?.mount(document.querySelector('.map-display-menu'),{prefix:'geodesic-scenario',specials:[{title:'Задача',items:[[$('geodesic-show-line'),'Линия'],[$('geodesic-show-points'),'Точки']]}],onChange:()=>window.refreshScenarioMap?.()});window.parent.MapDisplay?.bindFollow($('geodesic-focus-ship'));}
  $('world-map').addEventListener('click',()=>map.fitBounds(window.OfflineChart.limits,{animate:false}));$('fit-map').addEventListener('click',fit);
  document.querySelectorAll('[data-initialize]').forEach(e=>e.disabled=false);
  new ResizeObserver(()=>map.invalidateSize({pan:false})).observe($('geometry'));

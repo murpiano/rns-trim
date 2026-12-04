@@ -58,10 +58,10 @@ document.querySelectorAll('dialog').forEach(dialog=>{makeDialogDraggable(dialog)
 document.body.append($('settings-dialog'));$('settings-dialog').addEventListener('pointerdown',()=>window.mapPopupOrder?.bringToFront($('settings-dialog')));
 $('settings-dialog').querySelector('.close-dialog').addEventListener('pointerdown',event=>event.stopPropagation());
 let sharedMapView=null,mapViewRevision=0,mapViewPending=false;
-function mapController(view){return view==='calculator'?$('calculator-frame').contentWindow?.GeoFactorMap:view==='geodesic'?$('geodesic-frame').contentWindow?.geodesicMapView:['map','measurement'].includes(view)?window.navigationUI:null;}
+function mapController(view){return view==='corrections'?window.correctionsMap:view==='calculator'?$('calculator-frame').contentWindow?.GeoFactorMap:view==='geodesic'?$('geodesic-frame').contentWindow?.geodesicMapView:['map','measurement'].includes(view)?window.navigationUI:null;}
 async function applySharedMapView(view,revision){
   const controller=mapController(view),source=sharedMapView;if(!controller?.setMapView||!source)return;
-  const datum=['map','measurement'].includes(view)?'wgs84':'sk42';let point={lat:source.lat,lon:source.lon};
+  const datum=['map','measurement','corrections'].includes(view)?'wgs84':'sk42';let point={lat:source.lat,lon:source.lon};
   if(source.datum!==datum){try{point=(await api('/api/map/convert',{points:[point],...(datum==='sk42'?{direction:'to-sk42'}:{})})).points[0];}catch(error){if(revision===mapViewRevision)mapViewPending=false;console.error(error);return;}}
   if(revision!==mapViewRevision||document.querySelector('.tabs [data-view].active')?.dataset.view!==view)return;
   controller.setMapView({...point,zoom:source.zoom,datum});
@@ -454,7 +454,7 @@ async function poll(){
 }
 async function init(){
   try{if(!new URL(location.href).searchParams.get('view'))switchView('map');await window.scenariosUI.start();await refreshProject();document.querySelectorAll('[data-initialize]').forEach(b=>b.disabled=false);await fillModel(state.project.model);for(const role of ['gnss','rns','rns2'])$(`settings-${role}-input-datum`).value=state.project.model[role+'_datum']||(role==='gnss'?'wgs84':'sk42');const saved=preferences.json('rns.connection');if(saved?.gnss&&saved?.rns&&saved?.mapping){['gnss','rns','rns2'].forEach(role=>{if(saved[role])['baud','bits','parity','stop'].forEach(k=>$(role+'-'+k).value=saved[role][k]);});$('sentence').value=saved.mapping.sentence; $('lp1-field').value=saved.mapping.lp1;$('lp2-field').value=saved.mapping.lp2;$('time-field').value=saved.mapping.time;$('tolerance').value=saved.tolerance;}$('gnss-source').value='';$('rns-source').value='';settingsSource('gnss',false);settingsSource('rns',false);await refreshPorts(false);for(const role of ['gnss','rns','rns2']){const source=preferences.get(`rns.instrument.${role}.source`);if(source&&[...$(`${role}-source`).options].some(option=>option.value===source)){$(`${role}-source`).value=source;settingsSource(role,false);}}
-  drawClouds([]);await window.navigationUI.init();await window.workflowUI.init();await window.emulatorUI.init();await loadLogSettings();refreshEmulatorRoutes();const view=new URL(location.href).searchParams.get('view');switchView(['map','points','measurement','calculator','geodesic','track-analysis'].includes(view)?view:'map');poll();
+  drawClouds([]);await window.navigationUI.init();await window.workflowUI.init();initMapDisplay();await window.emulatorUI.init();await loadLogSettings();refreshEmulatorRoutes();const view=new URL(location.href).searchParams.get('view');switchView(['map','points','measurement','calculator','geodesic','track-analysis'].includes(view)?view:'map');poll();
   }catch(error){notice('Не удалось загрузить проект: '+error.message,true);}
 }
 init();
@@ -544,3 +544,13 @@ window.trackAnalysisUI=(()=>{
  async function open(){if(!ready)build();if(work!==state.project?.work?.id){work=state.project?.work?.id;trackSignature='';result=null;shown=0;update();}try{await loadTracks();if(el('trackproc-track').value)schedule(true);}catch(error){el('trackproc-message').textContent=error.message;}}
  return {open};
 })();
+
+function initMapDisplay(){
+ const common=(prefix)=>Object.fromEntries(['routes','points','gnss-track','rns-track','rns2-track','ship'].map(key=>[key,$(prefix+'-show-'+key)]).filter(([,node])=>node));
+ const main={...common('map'),rns:$('map-show-stations'),labels:$('map-show-track-labels')};
+ MapDisplay.mount(document.querySelector('#map-view .map-display-menu'),{prefix:'map',bindings:main,onChange:flags=>{const base=$('map-show-baselines');if(base.checked!==flags.rns){base.checked=flags.rns;base.dispatchEvent(new Event('change'));}}});
+ const correction={...common('correction'),rns:$('correction-show-rns'),labels:$('correction-show-track-labels')};
+ MapDisplay.mount(document.querySelector('#corrections-view .map-display-menu'),{prefix:'correction',bindings:correction,specials:[{items:[[$('correction-show-grid'),'Сетка']]}],onChange:(flags,key)=>{const base=$('correction-show-baselines');if(base.checked!==flags.rns){base.checked=flags.rns;base.dispatchEvent(new Event('change'));}correctionsMap.displayChanged(key);}});
+ $('map-show-baselines').addEventListener('change',()=>{if(!MapDisplay.applying)MapDisplay.set('rns',$('map-show-baselines').checked);});
+ MapDisplay.bindFollow($('map-follow'));MapDisplay.bindFollow($('correction-ship'));MapDisplay.start();
+}
