@@ -217,7 +217,7 @@ class Application:
 
     def api(self, path, data=None, query=None):
         query = query or {}
-        readable = {'/api/runtime', '/api/map-workspace', '/api/state', '/api/files', '/api/point', '/api/export', '/api/ports', '/api/live', '/api/live/config', '/api/navigation', '/api/works', '/api/workflow', '/api/readings', '/api/track/rows', '/api/grid', '/api/grid/fit', '/api/recordings', '/api/log/settings', '/api/emulator', '/api/rns-systems'} | processing.READABLE
+        readable = {'/api/runtime', '/api/map-workspace', '/api/state', '/api/files', '/api/point', '/api/export', '/api/ports', '/api/live', '/api/live/config', '/api/navigation', '/api/works', '/api/workflow', '/api/readings', '/api/track/rows', '/api/grid', '/api/grid/fit', '/api/grid/tables', '/api/recordings', '/api/log/settings', '/api/emulator', '/api/rns-systems'} | processing.READABLE
         if data is None and path not in readable:
             raise ValueError('Для этой операции нужен POST-запрос.')
         if self.work is None and path not in WITHOUT_WORK:
@@ -353,7 +353,18 @@ class Application:
                 if self.capture.state['recording']:raise ValueError('Завершите измерительную точку.')
                 return self.workflow.phase_create(data,self.model())
         if path == '/api/grid':
-            return {'cells':self.workflow.cells(),'work':self.work,'phase':self.workflow.phase(),'options':self.workflow.options()}
+            return {'cells':self.workflow.cells(),'work':self.work,'phase':self.workflow.phase(),
+                    'options':self.workflow.options()}|self.workflow.tables()
+        if path == '/api/grid/tables':
+            return self.workflow.tables(active=(data or {}).get('active') if data and 'active' in data else None)
+        if path == '/api/grid/import':
+            return self.workflow.table_import(data)
+        if path == '/api/grid/remove':
+            return self.workflow.table_remove(data)
+        if path == '/api/grid/export':
+            delays=[data['delay1'],data['delay2']] if data.get('delay1') is not None and data.get('delay2') is not None else None
+            name,content=self.workflow.table_export(data.get('name'),delays)
+            return {'name':name,'content':content}
         if path == '/api/grid/fit':
             return self.workflow.fit_area()
         if path == '/api/grid/build':
