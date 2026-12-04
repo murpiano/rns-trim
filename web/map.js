@@ -814,6 +814,7 @@ function autoDetectCoordFormat(str){const s=String(str||'');if(/″|″|''/.test
   if(!gridShown||!gridLayer||map.getZoom()<gridZoomFloor(work?.lat_step))return;
   const version=epoch,c=map.getCenter().wrap();
   try{const value=await api('/api/grid/view',{lat:c.lat,lon:c.lng,half:8,map_coordinates:true});if(version!==epoch||!gridShown)return;gridLayer.clearLayers();
+   // Same threshold as the corrections chart: one layer, one zoom at which it reads.
    const labelZoom=gridZoomFloor(value.lat_step)+2;
    for(const cell of value.cells){L.polygon(cell.polygon,{color:cell.approved?'#24704e':'#7f998d',weight:1,fillOpacity:cell.approved?.08:0,interactive:false}).addTo(gridLayer);
     if(cell.approved&&map.getZoom()>=labelZoom){const mid=L.polygon(cell.polygon).getBounds().getCenter();const content=document.createElement('div');content.className='grid-cell-label';
