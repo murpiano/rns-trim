@@ -145,7 +145,7 @@ def export(work, source):
     with TemporaryDirectory() as folder:
         root = Path(folder)
         copy(source, root, portable=True)
-        manifest = {'format': FORMAT} | {k: work[k] for k in ('name', 'description', 'area', 'lat', 'lon', 'radius', 'crs', 'created') if k in work}
+        manifest = {'format': FORMAT} | {k: work[k] for k in ('name', 'description', 'area', 'lat', 'lon', 'radius', 'lat_step', 'lon_step', 'crs', 'created') if k in work}
         output = io.BytesIO()
         with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as archive:
             archive.writestr('scenario.json', _dumps(manifest))

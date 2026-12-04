@@ -96,6 +96,7 @@ async function refreshProject(){state.project=await api('/api/state');renderPoin
 async function fillModel(model){
   $('rns-system-name').value=model.system_name||'РНС';$('rns-system-description').value=model.description||'';$('rns-coordinate-format').value=model.rns_coordinate_format||'dd';$('rns-coordinate-format').dataset.previous=$('rns-coordinate-format').value;$('rns-datum-select').value='sk42';$('rns-datum-select').dataset.previous='sk42';
   ['ellipsoid','speed','base1','base2','delay1','delay2'].forEach(k=>$(k).value=model[k]);
+  ['lane1','lane2'].forEach(k=>$(k).value=model[k]??'');
   $('station-fields').replaceChildren();
   for(const [index,key] of ['master','slave1','slave2'].entries()){
     const row=document.createElement('div');row.className='station-row';const title=document.createElement('input');title.id=`station-name-${key}`;title.className='station-name';title.maxLength=80;title.value=model.station_names?.[key]||['ВЩ','ВМ1','ВМ2'][index];title.setAttribute('aria-label',`Название станции ${['ВЩ','ВМ1','ВМ2'][index]}`);row.append(title);
@@ -112,6 +113,8 @@ function modelFromForm(){
   const model={crs:'EPSG:4284',ellipsoid:'krasovsky',gnss_datum:state.project?.model?.gnss_datum||'wgs84',rns_datum:state.project?.model?.rns_datum||'sk42',rns2_datum:state.project?.model?.rns2_datum||'sk42',station_datum:$('rns-datum-select').value,datum_operation:'epsg5044',system_name:$('rns-system-name').value.trim()||'РНС',description:$('rns-system-description').value,rns_coordinate_format:$('rns-coordinate-format').value,station_names:{}};
   for(const key of ['master','slave1','slave2']){const field=$(`station-name-${key}`),name=field.value.trim();if(!name){field.setAttribute('aria-invalid','true');field.focus();throw new Error('Введите название станции.');}field.removeAttribute('aria-invalid');model.station_names[key]=name;}
   ['speed','base1','base2','delay1','delay2'].forEach(k=>model[k]=numeric(k));
+  // An empty lane width means the lane ambiguity is left alone.
+  ['lane1','lane2'].forEach(k=>{if($(k).value.trim()!=='')model[k]=numeric(k);});
   ['master','slave1','slave2'].forEach(k=>model[k]={lat:stationCoordinate(k,'lat'),lon:stationCoordinate(k,'lon')});
   return model;
 }

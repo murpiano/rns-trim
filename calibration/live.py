@@ -462,7 +462,14 @@ class Capture:
             separation=vector(reported['lat'],reported['lon'],p['lat'],p['lon'])['distance']
             state['model_warning']=f'Расчёт по текущей модели отличается от координат приёмника на {separation:.0f} м. Проверьте параметры станций и задержки.' if separation>100 else None
         else:
-            p=self.autonomous(lp1,lp2);source='Район работы';state['model_warning']=None
+            # The two crossings of the lines of position are told apart by the place
+            # already known: the dead-reckoning estimate, else the previous solution.
+            last=self.state['rns'].get('position')
+            near=((self.dr['lat'],self.dr['lon']) if self.dr is not None else
+                  (last['lat'],last['lon']) if last else None)
+            p=self.autonomous(lp1,lp2,near)
+            source='Счислимое место' if self.dr is not None else 'Прошлое место' if near else 'Район работы'
+            state['model_warning']=None
         mapping=self.config.get('mapping',{});index=int(mapping.get('time',0) or 0)
         utc=fields[index] if index else datetime.now(timezone.utc).strftime('%H%M%S.%f')
         stamp=f'{utc[:2]}:{utc[2:4]}:{utc[4:]}';seconds(stamp)

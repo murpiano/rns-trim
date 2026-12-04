@@ -44,6 +44,13 @@ def validate_model(model):
         raise ValueError('Скорость распространения должна быть в м/мкс, например 299,53.')
     for name in ('base1', 'base2', 'delay1', 'delay2'):
         number(model[name])
+    # Lane width resolves the receiver's whole-lane ambiguity. It does not enter the
+    # reference line of position, so an empty value simply means "do not resolve".
+    for name in ('lane1', 'lane2'):
+        if model.get(name) in (None, ''):
+            model.pop(name, None)
+        elif number(model[name]) <= 0:
+            raise ValueError('Ширина дорожки должна быть положительной, в мкс.')
     if model.get('crs'):
         from .coordinates import validate_coordinates
         validate_coordinates(model)

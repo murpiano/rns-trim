@@ -93,7 +93,7 @@ class Application:
         self.capture.on_sample = self.measurement
         self.capture.on_raw = lambda role,line,received,valid: self.workflow.write_raw_message(role,line,received,valid)
         self.capture.corrector = lambda row: self.workflow.correct(row, self.capture.config['model'])
-        self.capture.autonomous = lambda a,b: self.workflow.autonomous(a,b,self.capture.config['model'])
+        self.capture.autonomous = lambda a,b,near=None: self.workflow.autonomous(a,b,self.capture.config['model'],near)
         self.capture.raw_active = lambda: False
 
     def measurement(self, row):
@@ -217,7 +217,7 @@ class Application:
 
     def api(self, path, data=None, query=None):
         query = query or {}
-        readable = {'/api/runtime', '/api/map-workspace', '/api/state', '/api/files', '/api/point', '/api/export', '/api/ports', '/api/live', '/api/live/config', '/api/navigation', '/api/works', '/api/workflow', '/api/readings', '/api/track/rows', '/api/grid', '/api/recordings', '/api/log/settings', '/api/emulator', '/api/rns-systems'} | processing.READABLE
+        readable = {'/api/runtime', '/api/map-workspace', '/api/state', '/api/files', '/api/point', '/api/export', '/api/ports', '/api/live', '/api/live/config', '/api/navigation', '/api/works', '/api/workflow', '/api/readings', '/api/track/rows', '/api/grid', '/api/grid/fit', '/api/recordings', '/api/log/settings', '/api/emulator', '/api/rns-systems'} | processing.READABLE
         if data is None and path not in readable:
             raise ValueError('Для этой операции нужен POST-запрос.')
         if self.work is None and path not in WITHOUT_WORK:
@@ -258,9 +258,21 @@ class Application:
             return self.works.overview(self.work)|{'id':key}
         if path == '/api/work/centre':
             if self.capture.state['running'] or self.workflow.active or self.capture.state['recording']:raise ValueError('Остановите запись и приём перед изменением центра сетки.')
+            before={k:self.work.get(k) for k in ('lat','lon','lat_step','lon_step','radius','crs')}
             self.work=self.works.set_centre(self.work['id'],data|{'_previous_phase':self.workflow.phase()['id']})
             self.workflow.work=self.work;self.workflow.grid=Grid(self.work)
-            self.workflow.phase_create(self.workflow.phase()|{'name':'Центр сетки задан в СК-42'},self.model())
+            after={k:self.work.get(k) for k in ('lat','lon','lat_step','lon_step','radius','crs')}
+            # Squares of the previous geometry stay readable under their own phase; a new
+            # phase starts an empty layer so sizes are never mixed inside one layer.
+            moved=before['lat']!=after['lat'] or before['lon']!=after['lon'] or before['crs']!=after['crs']
+            resized=before['lat_step']!=after['lat_step'] or before['lon_step']!=after['lon_step'] or before['radius']!=after['radius']
+            if moved or resized:
+                # The phase is named after what actually changed: both can change at once,
+                # and the step is what renames every square in the layer.
+                changes=[]
+                if moved:changes.append(f"центр {after['lat']:g} / {after['lon']:g}")
+                if resized:changes.append(f"квадрат {after['lat_step']*60:g}' на {after['lon_step']*60:g}', радиус {after['radius']/1000:g} км")
+                self.workflow.phase_create(self.workflow.phase()|{'name':'Район сетки: '+', '.join(changes)},self.model())
             return self.api('/api/state')
         if path == '/api/workflow':
             return {'work':self.work,'logger':self.workflow.status(),'recordings':self.workflow.recordings(),'phases':self.workflow.phases(),'options':self.workflow.options()}
@@ -342,6 +354,8 @@ class Application:
                 return self.workflow.phase_create(data,self.model())
         if path == '/api/grid':
             return {'cells':self.workflow.cells(),'work':self.work,'phase':self.workflow.phase(),'options':self.workflow.options()}
+        if path == '/api/grid/fit':
+            return self.workflow.fit_area()
         if path == '/api/grid/build':
             if self.workflow.grid_capture:raise ValueError('Остановите расчёт квадратов перед обработкой прежних записей.')
             return self.workflow.build(data,self.model())
@@ -372,13 +386,13 @@ class Application:
             coords=Coordinates(self.model())
             pos=coords.convert(data['lat'],data['lon'],inverse=True) if data.get('map_coordinates') else data
             lat,lon=float(pos['lat']),float(pos['lon'])
-            x,y=self.workflow.grid.xy(lat,lon);half=min(10,max(1,int(data.get('half',5))));cell=self.workflow.grid.CELL
+            grid=self.workflow.grid;half=min(10,max(1,int(data.get("half",5))))
             cells={c['cell']:c for c in self.workflow.cells()};result=[]
-            for i in range(int(x//cell)-half,int(x//cell)+half+1):
-                for j in range(int(y//cell)-half,int(y//cell)+half+1):
-                    key=f'{i}:{j}';c=cells.get(key,{})
-                    result.append({'cell':key,'polygon':[[p['lat'],p['lon']] for p in (coords.convert(*v) for v in self.workflow.grid.polygon(key))],'approved':c.get('approved')})
-            return {'cells':result}
+            for key in grid.window(lat,lon,half):
+                c=cells.get(key,{})
+                result.append({'cell':key,'polygon':[[p['lat'],p['lon']] for p in (coords.convert(*v) for v in grid.polygon(key))],'approved':c.get('approved')})
+            return {'cells':result,'lat_step':grid.lat_step,'lon_step':grid.lon_step,
+                    'radius':grid.radius,'current':grid.key(lat,lon)}
         if path == '/api/state':
             points = self.points()
             return {'work':self.work,'model': self.model(), 'points': [self.brief(p) for p in points], 'route': route(points)}

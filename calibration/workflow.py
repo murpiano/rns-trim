@@ -33,7 +33,14 @@ RAW_CSV_HEADERS = ('Время UTC','ГНСС широта, °','ГНСС дол
 
 def now(): return datetime.now(timezone.utc).isoformat()
 def dumps(value): return json.dumps(value, ensure_ascii=False, allow_nan=False)
-def fingerprint(model): return hashlib.sha256(json.dumps({key:value for key,value in model.items() if key!='station_names'}, sort_keys=True).encode()).hexdigest()[:16]
+# Names, lane widths and the second receiver's own input datum do not enter the
+# reference line of position, so changing them must not make past measurements
+# incomparable with the current model. Lines of position are read in microseconds,
+# and rns2_datum only converts the position that receiver reports about itself:
+# leaving it in meant that merely connecting a second receiver opened a new phase
+# and reset the layer of squares.
+NOT_IN_FINGERPRINT = ('station_names', 'lane1', 'lane2', 'rns2_datum')
+def fingerprint(model): return hashlib.sha256(json.dumps({key:value for key,value in model.items() if key not in NOT_IN_FINGERPRINT}, sort_keys=True).encode()).hexdigest()[:16]
 
 
 def vector(lat, lon, target_lat, target_lon):
@@ -115,7 +122,7 @@ class Works:
         if not name: raise ValueError('Введите название сценария.')
         if len(name)>80 or not -80<=lat<=80 or not -180<=lon<=180: raise ValueError('Укажите название до 80 символов и корректные координаты центра района.')
         if self.free_name(name)!=name: raise ValueError(f'Сценарий «{name}» уже существует.')
-        return self.insert({'crs':'EPSG:4284','id':uuid.uuid4().hex,'name':name,'description':str(data.get('description',''))[:2000],'area':str(data.get('area',''))[:150],'lat':lat,'lon':lon,'radius':50000,'created':now(),'order':self.next_order()})
+        return self.insert({'crs':'EPSG:4284','id':uuid.uuid4().hex,'name':name,'description':str(data.get('description',''))[:2000],'area':str(data.get('area',''))[:150],'lat':lat,'lon':lon,'radius':DEFAULT_RADIUS,'lat_step':Grid.LAT_STEP,'lon_step':Grid.LON_STEP,'created':now(),'order':self.next_order()})
     def duplicate(self, key):
         source=self.get(key)
         if source.get('archived'):raise ValueError('Сценарий удалён. Восстановите его в списке удалённых.')
@@ -134,9 +141,11 @@ class Works:
         try:
             manifest=scenarios.unpack(file,target)
             lat,lon,radius=(number(manifest.get(k,d)) for k,d in (('lat',self.CENTRE['lat']),('lon',self.CENTRE['lon']),('radius',50000)))
-            if not -80<=lat<=80 or not -180<=lon<=180 or not 1000<=radius<=500000:raise scenarios.ScenarioFileError(scenarios.BROKEN)
+            if not -80<=lat<=80 or not -180<=lon<=180 or not RADIUS_LIMITS[0]<=radius<=RADIUS_LIMITS[1]:raise scenarios.ScenarioFileError(scenarios.BROKEN)
+            try:steps,radius=grid_geometry(manifest,{'radius':radius})
+            except ValueError:raise scenarios.ScenarioFileError(scenarios.BROKEN)
             title=str(manifest.get('name') or name).strip()[:80].strip() or 'Импортированный сценарий'
-            body={'id':new,'name':self.free_name(title),'description':str(manifest.get('description',''))[:2000],'area':str(manifest.get('area',''))[:150],'lat':lat,'lon':lon,'radius':radius,'created':now(),'order':self.next_order()}
+            body={'id':new,'name':self.free_name(title),'description':str(manifest.get('description',''))[:2000],'area':str(manifest.get('area',''))[:150],'lat':lat,'lon':lon,'radius':radius,'lat_step':steps[0],'lon_step':steps[1],'created':now(),'order':self.next_order()}
             if manifest.get('crs')=='EPSG:4284':body['crs']='EPSG:4284'
             return self.insert(body)
         except BaseException:
@@ -156,9 +165,10 @@ class Works:
     def set_centre(self, key, data):
         work=self.get(key);lat,lon=number(data['lat']),number(data['lon'])
         if not -80<=lat<=80 or not -180<=lon<=180:raise ValueError('Укажите корректный центр сетки в СК-42.')
+        steps,radius=grid_geometry(data,work)
         history=list(work.get('centre_history',[]))
-        history.append({k:work.get(k) for k in ('lat','lon','crs')}|{'last_phase':data.get('_previous_phase')})
-        return self.save(work|{'lat':lat,'lon':lon,'crs':'EPSG:4284','centre_history':history})
+        history.append({k:work.get(k) for k in ('lat','lon','crs','lat_step','lon_step','radius')}|{'last_phase':data.get('_previous_phase')})
+        return self.save(work|{'lat':lat,'lon':lon,'lat_step':steps[0],'lon_step':steps[1],'radius':radius,'crs':'EPSG:4284','centre_history':history})
     def directory(self, key):
         self.get(key)
         path=self.root if key=='legacy' else self.root/'works'/key
@@ -166,21 +176,100 @@ class Works:
         return path
 
 
+# Cell steps a scenario may ask for, in degrees. The upper bound follows from the
+# measured spatial gradient of the correction (about 0.13-0.22 us per 100 km): a
+# wider cell blurs more than the drift it removes. The lower bound is one minute,
+# below which a cell name would need seconds and no voyage could fill the table.
+STEP_LIMITS=(1/60,2.)
+# A district wide enough to hold a sea, since it no longer names a cell.
+DEFAULT_RADIUS=500000
+RADIUS_LIMITS=(1000,1000000)
+
+
+def grid_geometry(data,defaults=None):
+    """Validated cell steps in degrees and district radius in metres."""
+    defaults=defaults or {}
+    steps=[]
+    for name,fallback in (('lat_step',Grid.LAT_STEP),('lon_step',Grid.LON_STEP)):
+        step=number(data.get(name,defaults.get(name,fallback)))
+        if not STEP_LIMITS[0]-1e-9<=step<=STEP_LIMITS[1]:
+            raise ValueError('Шаг квадрата — от 1 минуты до 2 градусов.')
+        # A cell is named by whole minutes, so its step must be whole minutes too.
+        if abs(step*60-round(step*60))>1e-6:
+            raise ValueError('Шаг квадрата должен быть целым числом минут.')
+        steps.append(round(step*60)/60)
+    radius=number(data.get('radius',defaults.get('radius',DEFAULT_RADIUS)))
+    if not RADIUS_LIMITS[0]<=radius<=RADIUS_LIMITS[1]:
+        raise ValueError(f'Радиус района — от {RADIUS_LIMITS[0]//1000} до {RADIUS_LIMITS[1]//1000} км.')
+    return (steps[0],steps[1]),int(radius)
+
+
 class Grid:
-    """Local azimuthal equidistant 10x10 km grid, restricted to 50 km from origin."""
-    CELL=10000
-    def __init__(self, work): self.work=work
+    """A fixed lattice of geographic cells, the same one for every scenario.
+
+    The grid of corrections is meant to end up on paper: at sea there is a
+    receiver showing latitude and longitude and a printed table, and nothing
+    else. So a cell is bounded by whole degrees and minutes and is named after
+    its south-west corner — 5730N02000E reads straight off the receiver as
+    57°30'N 20°00'E — instead of being counted in metres from the centre of a
+    district. That also means a cell keeps its name when the district moves or
+    grows: corrections already printed stay valid.
+
+    The district is only a sanity bound now. It says which positions this
+    scenario will accept at all; it no longer takes part in naming a cell.
+    """
+    LAT_STEP=.5
+    LON_STEP=1.
+    def __init__(self, work):
+        self.work=work
+        self.lat_step=float(work.get('lat_step') or self.LAT_STEP)
+        self.lon_step=float(work.get('lon_step') or self.LON_STEP)
+        self.radius=int(work.get('radius') or DEFAULT_RADIUS)
     def xy(self, lat, lon):
         if self.work.get('crs')!='EPSG:4284':raise ValueError('Центр сценария не имеет системы координат. Задайте центр сетки в СК-42 в настройках; прежняя сетка сохранена в архиве.')
         r=SK42_GEODESIC.Inverse(self.work['lat'],self.work['lon'],lat,lon)
-        if r['s12']>self.work['radius']: raise ValueError('Позиция вне района сетки: более 50 км от её центра.')
+        if r['s12']>self.radius: raise ValueError(f'Позиция вне района сетки: более {self.radius/1000:g} км от её центра.')
         a=math.radians(r['azi1']); return r['s12']*math.sin(a),r['s12']*math.cos(a)
-    def key(self, lat, lon):
-        x,y=self.xy(lat,lon);return f'{math.floor(x/self.CELL)}:{math.floor(y/self.CELL)}'
     def position(self,x,y):
         r=SK42_GEODESIC.Direct(self.work['lat'],self.work['lon'],math.degrees(math.atan2(x,y)),math.hypot(x,y));return [r['lat2'],r['lon2']]
+    @staticmethod
+    def label(lat,lon):
+        """The name of a cell: its south-west corner, degrees and minutes."""
+        parts=[]
+        for value,width,signs in ((lat,2,'NS'),(lon,3,'EW')):
+            minutes=round(abs(value)*60)
+            parts.append(f'{minutes//60:0{width}d}{minutes%60:02d}{signs[value<0]}')
+        return ''.join(parts)
+    @staticmethod
+    def corner(key):
+        """The south-west corner a cell name stands for."""
+        try:
+            lat=int(key[0:2])+int(key[2:4])/60
+            lon=int(key[5:8])+int(key[8:10])/60
+            if key[4] not in 'NS' or key[10] not in 'EW' or len(key)!=11:raise ValueError
+        except (ValueError,IndexError):raise ValueError(f'Имя квадрата не читается: {key}.')
+        return (-lat if key[4]=='S' else lat),(-lon if key[10]=='W' else lon)
+    def indices(self,lat,lon):
+        return math.floor(lat/self.lat_step),math.floor(lon/self.lon_step)
+    def key(self, lat, lon):
+        self.xy(lat,lon)
+        i,j=self.indices(lat,lon)
+        return self.label(i*self.lat_step,j*self.lon_step)
     def polygon(self,key):
-        x,y=(int(v)*self.CELL for v in key.split(':'));return [self.position(x+dx,y+dy) for dx,dy in ((0,0),(self.CELL,0),(self.CELL,self.CELL),(0,self.CELL))]
+        lat,lon=self.corner(key);top,right=lat+self.lat_step,lon+self.lon_step
+        return [[lat,lon],[lat,right],[top,right],[top,lon]]
+    def centre(self,key):
+        lat,lon=self.corner(key);return [lat+self.lat_step/2,lon+self.lon_step/2]
+    def span(self,key):
+        """The longer side of a cell in metres, for distance thresholds."""
+        lat,lon=self.corner(key)
+        return max(SK42_GEODESIC.Inverse(lat,lon,lat+self.lat_step,lon)['s12'],
+                   SK42_GEODESIC.Inverse(lat,lon,lat,lon+self.lon_step)['s12'])
+    def window(self,lat,lon,half):
+        """Cell names around a position, half cells out in each direction."""
+        i,j=self.indices(lat,lon)
+        return [self.label((i+di)*self.lat_step,(j+dj)*self.lon_step)
+                for di in range(-half,half+1) for dj in range(-half,half+1)]
 
 
 class Workflow:
@@ -203,7 +292,7 @@ class Workflow:
             db.execute('CREATE TABLE IF NOT EXISTS grid_cells(cell TEXT, phase INTEGER, body TEXT NOT NULL, PRIMARY KEY(cell,phase))')
             db.execute('CREATE TABLE IF NOT EXISTS work_options(key TEXT PRIMARY KEY, body TEXT NOT NULL)')
             if not db.execute('SELECT 1 FROM phases').fetchone():
-                body={'id':1,'name':'Калибровка','delay1':model['delay1'],'delay2':model['delay2'],'common1':0.,'common2':0.,'grid_origin':{k:work.get(k) for k in ('lat','lon','crs')},'model_version':fingerprint(model),'created':now()}
+                body={'id':1,'name':'Калибровка','delay1':model['delay1'],'delay2':model['delay2'],'common1':0.,'common2':0.,'grid_origin':{k:work.get(k) for k in ('lat','lon','crs','lat_step','lon_step','radius')},'model_version':fingerprint(model),'created':now()}
                 db.execute('INSERT INTO phases VALUES(1,?)',(dumps(body),))
             latest=db.execute('SELECT id,body FROM phases ORDER BY id DESC LIMIT 1').fetchone()
             phase=json.loads(latest[1])
@@ -242,7 +331,7 @@ class Workflow:
         with self.lock:
             if self.active:raise ValueError('Остановите запись перед фиксацией задержек.')
             body={k:number(data[k]) for k in ('delay1','delay2','common1','common2')}
-            body|={'grid_origin':{k:self.work.get(k) for k in ('lat','lon','crs')},'name':str(data.get('name','Задержки введены')).strip()[:100] or 'Задержки введены','model_version':fingerprint(model),'created':now()}
+            body|={'grid_origin':{k:self.work.get(k) for k in ('lat','lon','crs','lat_step','lon_step','radius')},'name':str(data.get('name','Задержки введены')).strip()[:100] or 'Задержки введены','model_version':fingerprint(model),'created':now()}
             with self.db() as db:
                 key=db.execute('SELECT COALESCE(MAX(id),0)+1 FROM phases').fetchone()[0];body['id']=key
                 db.execute('INSERT INTO phases VALUES(?,?)',(key,dumps(body)))
@@ -548,10 +637,108 @@ class Workflow:
         spread=sorted(math.hypot(p['x']-(east or 0),p['y']-(north or 0)) for p in cloud)
         current=self.phase()
         return {'count':len(rows),'paired':len(paired),'metrics':metrics,'groups':len(groups),'mean1':mean1,'mean2':mean2,'phase':current,'compatible':compatible,'recommendation_phase':paired[0]['phase'] if paired and compatible else None,'warning':'' if compatible else 'Разные этапы, модели или демо/реальные данные: общая рекомендация недоступна.','north':north,'east':east,'bearing':math.degrees(math.atan2(east,north))%360 if north is not None and math.hypot(north,east)>1e-4 else None,'rms':math.sqrt(statistics.fmean(d*d for d in distances)) if distances else None,'error95':distances[math.ceil(len(distances)*.95)-1] if distances else None,'r95':spread[math.ceil(len(spread)*.95)-1] if spread else None,'cloud':cloud,'outliers':sum(d>number(data.get('threshold',50)) for d in distances),'threshold':number(data.get('threshold',50)),'suggested_delay1':current['delay1']+mean1 if mean1 is not None and paired[0]['phase']==current['id'] else None,'suggested_delay2':current['delay2']+mean2 if mean2 is not None and paired[0]['phase']==current['id'] else None}
+    def fit_area(self):
+        """Centre and radius that cover every recorded GNSS position of the scenario.
+
+        The district is a circle around its centre, so the centre is chosen to minimise
+        the largest distance to a fix rather than to average the coordinates: a voyage
+        track is a line, and its mean sits off the span it has to cover. Cells are not
+        affected — they are named by geographic corners, not counted from the centre.
+        """
+        points=[]
+        with self.db() as db:
+            for (body,) in db.execute('SELECT body FROM readings'):
+                row=json.loads(body)
+                if row.get('gnss_lat') is not None and row.get('gnss_lon') is not None:
+                    points.append((row['gnss_lat'],row['gnss_lon']))
+        if not points:raise ValueError('В сценарии нет записей с координатами ГНСС.')
+        lats=[p[0] for p in points];lons=[p[1] for p in points]
+        sample=points[::max(1,len(points)//400)]
+        def furthest(lat,lon):return max(SK42_GEODESIC.Inverse(lat,lon,*p)['s12'] for p in sample)
+        lat,lon=(min(lats)+max(lats))/2,(min(lons)+max(lons))/2
+        step=max(max(lats)-min(lats),max(lons)-min(lons))/2 or .01
+        best=furthest(lat,lon)
+        # Local descent on a shrinking cross: the furthest-point distance is convex enough
+        # here, and a few dozen probes beat scanning a grid of candidates.
+        while step>1e-4:
+            moved=False
+            for dlat,dlon in ((step,0),(-step,0),(0,step),(0,-step)):
+                value=furthest(lat+dlat,lon+dlon)
+                if value<best:best,lat,lon=value,lat+dlat,lon+dlon;moved=True;break
+            if not moved:step/=2
+        radius=max(SK42_GEODESIC.Inverse(lat,lon,*p)['s12'] for p in points)
+        # Round up to a whole ten kilometres and leave a margin for work beyond the track.
+        radius=min(RADIUS_LIMITS[1],int(math.ceil(radius/10000)*10000+20000))
+        return {'lat':round(lat,6),'lon':round(lon,6),'radius':radius,'points':len(points),
+                'span':round(max(SK42_GEODESIC.Inverse(lat,lon,*p)['s12'] for p in points))}
     def cells(self):
         with self.db() as db:return [json.loads(r[0]) for r in db.execute('SELECT body FROM grid_cells WHERE phase=? ORDER BY cell',(self.phase()['id'],))]
+    def grid_rows(self,data,model):
+        """Measurements ready for the grid: one combined residual per reading.
+
+        Imported recordings keep raw lines of position only, so the reference is
+        computed here instead of being read back. The phase, the model and the
+        demo flag belong to the recording that holds the reading. Where a reading
+        carries two receivers, their residuals are averaged, as the voyage report
+        did instrument by instrument; where it carries one, that one is taken.
+
+        A receiver reads its line of position a whole number of lanes away from
+        the true one, and which lane it caught is its own business. The lane is
+        chosen against the residual the district as a whole shows, not against
+        zero: choosing needs an accuracy of half a lane, and across a district
+        the residual varies by about a microsecond, so one district-wide norm is
+        ample. A per-square norm was tried and is wrong — in a square where most
+        rows are rubbish the norm lands on the rubbish and drags the rest to it.
+        Shifting by whole lanes cannot bend a reading towards the norm: it only
+        picks the lane, and what the correction is inside that lane still comes
+        from the measurement. A reading that stays far from the norm under every
+        lane is not a lane error but a bad reading, and the threshold drops it.
+        """
+        lanes=[model.get('lane1'),model.get('lane2')]
+        limit=number(data.get('threshold',3)) if data.get('threshold') not in (None,'') else None
+        if limit is not None and limit<=0:raise ValueError('Порог остатка должен быть положительным, в мкс.')
+        for lane in lanes:
+            if lane and limit is not None and limit>=number(lane)/2:
+                raise ValueError('Порог остатка должен быть меньше половины дорожки.')
+        with self.db() as db:
+            recordings={key:json.loads(body) for key,body in db.execute('SELECT id,body FROM recordings').fetchall()}
+        reference=Reference(model)
+        def fold(residual,lane,expected):
+            return residual if not lane else residual-round((residual-expected)/lane)*lane
+        measured=[]
+        for row in self.rows(data):
+            record=recordings.get(row.get('recording'))
+            if record is None or row.get('gnss_lat') is None or row.get('gnss_lon') is None:continue
+            try:references=reference.calculate(row['gnss_lat'],row['gnss_lon'])
+            except ValueError:continue
+            measured.append((row,record,[[references[index]-row[field+str(index+1)]
+                                          for field in ('lp','rns2_lp') if row.get(field+str(index+1)) is not None]
+                                         for index in (0,1)]))
+        norms=[]
+        for index in (0,1):
+            zeroed=[fold(value,lanes[index],0.) for _,_,residuals in measured for value in residuals[index]]
+            norms.append(statistics.median(zeroed) if zeroed else 0.)
+        result=[];folded=[0,0];dropped=[0,0]
+        for row,record,residuals in measured:
+            deltas=[]
+            for index in (0,1):
+                values=[]
+                for value in residuals[index]:
+                    kept=fold(value,lanes[index],norms[index])
+                    if lanes[index] and abs(kept-value)>1e-9:folded[index]+=1
+                    if limit is not None and abs(kept-norms[index])>limit:dropped[index]+=1;continue
+                    values.append(kept)
+                deltas.append(statistics.fmean(values) if values else None)
+            if deltas[0] is None or deltas[1] is None:continue
+            result.append(row|{'delta1':deltas[0],'delta2':deltas[1],'phase':record.get('phase'),
+                               'model_version':record.get('model_version'),'demo':bool(record.get('demo')),
+                               'crs':(record.get('model') or {}).get('crs')})
+        return result,{'lane1':lanes[0],'lane2':lanes[1],'threshold':limit,
+                       'norm1':round(norms[0],4),'norm2':round(norms[1],4),
+                       'folded1':folded[0],'folded2':folded[1],
+                       'dropped1':dropped[0],'dropped2':dropped[1]}
     def build(self,data,model):
-        rows=[r for r in self.rows(data) if r.get('delta1') is not None and r.get('delta2') is not None]
+        rows,folding=self.grid_rows(data,model)
         if not rows:raise ValueError('Выберите измерения с эталонными и принятыми ЛП.')
         if len({(r['phase'],r['model_version'],r['demo'],r.get('crs','legacy-unknown')) for r in rows})!=1:raise ValueError('Для слоя выберите один этап, модель и тип данных.')
         if rows[0]['model_version']!=fingerprint(model):raise ValueError('Модель измерений отличается от текущей модели.')
@@ -562,17 +749,17 @@ class Workflow:
         for row in rows:
             try:groups[self.grid.key(row['gnss_lat'],row['gnss_lon'])].append(row)
             except ValueError:outside+=1
-        if not groups:raise ValueError('Выбранные измерения вне 50-км района сетки этого сценария.')
+        if not groups:raise ValueError(f'Выбранные измерения вне {self.grid.radius/1000:g}-км района сетки этого сценария.')
         with self.lock,self.db() as db:
             for key,group in groups.items():
-                proposal={'lp1':statistics.fmean(r['delta1'] for r in group)-common[0],'lp2':statistics.fmean(r['delta2'] for r in group)-common[1],'count':len(group),'sigma1':statistics.pstdev(r['delta1'] for r in group),'sigma2':statistics.pstdev(r['delta2'] for r in group),'rows':[r['id'] for r in group],'source_phase':group[0]['phase'],'baseline':data.get('baseline','after'),'common':common,'created':now()}
+                proposal={'lp1':statistics.fmean(r['delta1'] for r in group)-common[0],'lp2':statistics.fmean(r['delta2'] for r in group)-common[1],'count':len(group),'sigma1':statistics.pstdev(r['delta1'] for r in group),'sigma2':statistics.pstdev(r['delta2'] for r in group),'rows':[r['id'] for r in group],'source_phase':group[0]['phase'],'baseline':data.get('baseline','after'),'common':common,'folding':folding,'created':now()}
                 existing=db.execute('SELECT body FROM grid_cells WHERE cell=? AND phase=?',(key,self.phase()['id'])).fetchone()
                 cell=json.loads(existing[0]) if existing else {'cell':key,'phase':self.phase()['id'],'approved':None,'polygon':self.grid.polygon(key)}
                 cell|={'proposal':proposal,'model_version':fingerprint(model),'demo':group[0]['demo']}
                 # Existing approvals are immutable snapshots until explicitly replaced.
                 db.execute('INSERT INTO grid_cells VALUES(?,?,?) ON CONFLICT(cell,phase) DO UPDATE SET body=excluded.body',(key,self.phase()['id'],dumps(cell)))
         self.approval_cache.clear()
-        return {'cells':self.cells(),'outside':outside}
+        return {'cells':self.cells(),'outside':outside,'folding':folding}
     def approve(self,data):
         with self.lock,self.db() as db:
             for key in data.get('cells',[]):
@@ -599,7 +786,7 @@ class Workflow:
             compiled=[]
             for cell in self.cells():
                 if cell['approved'] and cell['approved']['model_version']==cache_key[1] and cell['approved']['demo']==cache_key[2]:
-                    x,y=map(int,cell['cell'].split(':'));centre=self.grid.position((x+.5)*self.grid.CELL,(y+.5)*self.grid.CELL)
+                    centre=self.grid.centre(cell['cell'])
                     compiled.append((cell,centre,ref.calculate(*centre)))
             self.approval_cache[cache_key]=compiled
         approved=self.approval_cache[cache_key]
@@ -627,7 +814,7 @@ class Workflow:
                     a=c['approved']
                     reference_point=centre if blind else precise
                     expected=cell_expected if blind else row_expected
-                    threshold=(self.grid.CELL*1.6 if blind else 80)/number(model['speed'])
+                    threshold=(self.grid.span(c['cell'])*1.6 if blind else 80)/number(model['speed'])
                     if any(abs(expected[i]-(row['lp1' if i==0 else 'lp2']+a['lp1' if i==0 else 'lp2']))>threshold for i in (0,1)):continue
                     try:
                         position=ref.solve(row['lp1']+a['lp1'],row['lp2']+a['lp2'],*reference_point)
@@ -649,13 +836,33 @@ class Workflow:
         result|={'correction_status':'Применена','cell':c['cell'],'correction1':a['lp1'],'correction2':a['lp2'],'grid_version':a['version'],'corrected_lp1':row['lp1']+a['lp1'],'corrected_lp2':row['lp2']+a['lp2'],'corrected_lat':p['lat'],'corrected_lon':p['lon']}
         if row.get('gnss_lat') is not None:result|={'corrected_'+k:v for k,v in vector(row['gnss_lat'],row['gnss_lon'],p['lat'],p['lon']).items()}
         return result
-    def autonomous(self,lp1,lp2,model):
+    # How much closer to the known place one crossing must be than the other before it
+    # is accepted. The crossings of these two hyperbolas lie tens of kilometres apart,
+    # so a margin of this size is cleared easily when the known place is real and is
+    # not cleared when the two are genuinely indistinguishable.
+    SEPARATION=10000
+    def autonomous(self,lp1,lp2,model,near=None):
+        """A position from the two lines of position alone.
+
+        Two hyperbolas cross twice, and the district can no longer tell the
+        crossings apart: it spans a sea now, so both fall inside it. What tells
+        them apart is the place already known — a dead-reckoning estimate, the
+        previous solution, otherwise the centre of the district, which is where
+        the scenario says the work happens. The crossing nearest that place wins,
+        and only if it is nearer by a clear margin; the district still says which
+        crossings are worth considering at all.
+        """
         ref=Reference(model);solutions=[]
-        for x,y in ((0,0),(-30000,-30000),(30000,-30000),(-30000,30000),(30000,30000)):
-            seed=self.grid.position(x,y)
+        known=tuple(near) if near else self.grid.position(0,0)
+        for seed in [known]+[self.grid.position(x,y) for x,y in ((-30000,-30000),(30000,-30000),(-30000,30000),(30000,30000))]:
             try:
                 p=ref.solve(lp1,lp2,*seed);self.grid.xy(p['lat'],p['lon'])
                 if not any(SK42_GEODESIC.Inverse(p['lat'],p['lon'],q['lat'],q['lon'])['s12']<1 for q in solutions):solutions.append(p)
             except ValueError:continue
-        if len(solutions)!=1:raise ValueError('Автономное решение неоднозначно или вне района сценария. Проверьте центр района и ЛП.')
+        if not solutions:raise ValueError('Автономное решение вне района сценария. Проверьте центр района и ЛП.')
+        solutions.sort(key=lambda p:SK42_GEODESIC.Inverse(*known,p['lat'],p['lon'])['s12'])
+        if len(solutions)>1:
+            gap=[SK42_GEODESIC.Inverse(*known,p['lat'],p['lon'])['s12'] for p in solutions[:2]]
+            if gap[1]-gap[0]<self.SEPARATION:
+                raise ValueError('Автономное решение неоднозначно: линии положения пересекаются дважды, и оба места равно близки. Укажите счислимое место.')
         return solutions[0]
