@@ -356,6 +356,39 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(c['correction_status'],'Применена');self.assertAlmostEqual(c['corrected_lp1'],row['ref1'])
         self.assertLess(c['corrected_distance'],.001)
         self.w.approve({'cells':[cells[0]['cell']],'approve':False});self.assertNotEqual(self.w.correct(row,DEFAULT_MODEL)['correction_status'],'Применена')
+    def test_a_correction_file_replaces_the_layer_and_applies_without_a_model(self):
+        """A file written ashore is the layer at sea: chosen by hand, applied as it stands.
+
+        The ship does not measure squares; it loads the table that was measured.
+        So an imported file needs no approval and carries no model of its own,
+        and choosing none shows the scenario's own squares again.
+        """
+        import base64
+        from calibration import grid_table
+        self.record([(.4,-.7)]);built=self.w.build({},DEFAULT_MODEL)['cells'][0]
+        name,content=self.w.table_export('Балтика')
+        self.assertIn(built['cell'],content)
+        imported=self.app.api('/api/grid/import',{'name':'Балтика','file':'baltika.xls',
+                                                  'content':base64.b64encode(content.encode()).decode()})
+        self.assertEqual(imported['active'],imported['tables'][0]['id'])
+        self.assertEqual(imported['tables'][0]['count'],1)
+        self.assertEqual(imported['tables'][0]['delay1'],self.w.phase()['delay1'])
+        cell=self.w.cells()[0]
+        self.assertEqual(cell['cell'],built['cell']);self.assertEqual(cell['approved']['source'],'table')
+        self.assertAlmostEqual(cell['approved']['lp1'],built['proposal']['lp1'])
+        # Never approved in this scenario, and the file knows no model: it applies anyway.
+        self.assertIsNone(self.w.measured()[0]['approved'])
+        self.w.options({'apply':True,'position_source':'gnss'})
+        row=self.reading();applied=self.w.correct(row,DEFAULT_MODEL)
+        self.assertEqual(applied['correction_status'],'Применена');self.assertLess(applied['corrected_distance'],.001)
+        self.assertEqual(self.app.api('/api/grid/tables',{'active':''})['active'],None)
+        self.assertIsNone(self.w.cells()[0]['approved'])
+        self.assertNotEqual(self.w.correct(row,DEFAULT_MODEL)['correction_status'],'Применена')
+        removed=self.app.api('/api/grid/remove',{'id':imported['tables'][0]['id']})
+        self.assertEqual(removed['tables'],[])
+        # A square of another lattice is refused by name: it would overlap the real ones.
+        off=content.replace(built['cell'],'5915N02600E')
+        with self.assertRaises(ValueError):grid_table.read(off.encode(),self.w.grid.check)
     def test_rebuilding_does_not_silently_replace_approval(self):
         self.record([(.4,-.7)]);cell=self.w.build({},DEFAULT_MODEL)['cells'][0];self.w.approve({'cells':[cell['cell']]})
         original=copy.deepcopy(self.w.cells()[0]['approved'])
