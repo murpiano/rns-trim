@@ -115,7 +115,7 @@ class Works:
         if not name: raise ValueError('Введите название сценария.')
         if len(name)>80 or not -80<=lat<=80 or not -180<=lon<=180: raise ValueError('Укажите название до 80 символов и корректные координаты центра района.')
         if self.free_name(name)!=name: raise ValueError(f'Сценарий «{name}» уже существует.')
-        return self.insert({'crs':'EPSG:4284','id':uuid.uuid4().hex,'name':name,'description':str(data.get('description',''))[:2000],'area':str(data.get('area',''))[:150],'lat':lat,'lon':lon,'radius':50000,'created':now(),'order':self.next_order()})
+        return self.insert({'crs':'EPSG:4284','id':uuid.uuid4().hex,'name':name,'description':str(data.get('description',''))[:2000],'area':str(data.get('area',''))[:150],'lat':lat,'lon':lon,'radius':50000,'cell':Grid.CELL,'created':now(),'order':self.next_order()})
     def duplicate(self, key):
         source=self.get(key)
         if source.get('archived'):raise ValueError('Сценарий удалён. Восстановите его в списке удалённых.')
@@ -134,9 +134,11 @@ class Works:
         try:
             manifest=scenarios.unpack(file,target)
             lat,lon,radius=(number(manifest.get(k,d)) for k,d in (('lat',self.CENTRE['lat']),('lon',self.CENTRE['lon']),('radius',50000)))
-            if not -80<=lat<=80 or not -180<=lon<=180 or not 1000<=radius<=500000:raise scenarios.ScenarioFileError(scenarios.BROKEN)
+            if not -80<=lat<=80 or not -180<=lon<=180 or not RADIUS_LIMITS[0]<=radius<=RADIUS_LIMITS[1]:raise scenarios.ScenarioFileError(scenarios.BROKEN)
+            try:cell,radius=grid_geometry(manifest,{'radius':radius})
+            except ValueError:raise scenarios.ScenarioFileError(scenarios.BROKEN)
             title=str(manifest.get('name') or name).strip()[:80].strip() or 'Импортированный сценарий'
-            body={'id':new,'name':self.free_name(title),'description':str(manifest.get('description',''))[:2000],'area':str(manifest.get('area',''))[:150],'lat':lat,'lon':lon,'radius':radius,'created':now(),'order':self.next_order()}
+            body={'id':new,'name':self.free_name(title),'description':str(manifest.get('description',''))[:2000],'area':str(manifest.get('area',''))[:150],'lat':lat,'lon':lon,'radius':radius,'cell':cell,'created':now(),'order':self.next_order()}
             if manifest.get('crs')=='EPSG:4284':body['crs']='EPSG:4284'
             return self.insert(body)
         except BaseException:
@@ -156,9 +158,10 @@ class Works:
     def set_centre(self, key, data):
         work=self.get(key);lat,lon=number(data['lat']),number(data['lon'])
         if not -80<=lat<=80 or not -180<=lon<=180:raise ValueError('Укажите корректный центр сетки в СК-42.')
+        cell,radius=grid_geometry(data,work)
         history=list(work.get('centre_history',[]))
-        history.append({k:work.get(k) for k in ('lat','lon','crs')}|{'last_phase':data.get('_previous_phase')})
-        return self.save(work|{'lat':lat,'lon':lon,'crs':'EPSG:4284','centre_history':history})
+        history.append({k:work.get(k) for k in ('lat','lon','crs','cell','radius')}|{'last_phase':data.get('_previous_phase')})
+        return self.save(work|{'lat':lat,'lon':lon,'cell':cell,'radius':radius,'crs':'EPSG:4284','centre_history':history})
     def directory(self, key):
         self.get(key)
         path=self.root if key=='legacy' else self.root/'works'/key
@@ -166,21 +169,48 @@ class Works:
         return path
 
 
+# A square side and district radius a scenario may ask for. The upper bound on the
+# side follows from the measured spatial gradient of the correction (about
+# 0.13-0.22 us per 100 km): a wider square blurs more than the drift it removes.
+CELL_LIMITS=(1000,250000)
+RADIUS_LIMITS=(1000,1000000)
+
+
+def grid_geometry(data,defaults=None):
+    """Validated square side and district radius in metres."""
+    defaults=defaults or {}
+    cell=number(data.get('cell',defaults.get('cell',Grid.CELL)))
+    radius=number(data.get('radius',defaults.get('radius',50000)))
+    if not CELL_LIMITS[0]<=cell<=CELL_LIMITS[1]:
+        raise ValueError(f'Сторона квадрата — от {CELL_LIMITS[0]//1000} до {CELL_LIMITS[1]//1000} км.')
+    if not RADIUS_LIMITS[0]<=radius<=RADIUS_LIMITS[1]:
+        raise ValueError(f'Радиус района — от {RADIUS_LIMITS[0]//1000} до {RADIUS_LIMITS[1]//1000} км.')
+    if cell>radius:raise ValueError('Сторона квадрата не может быть больше радиуса района.')
+    return int(cell),int(radius)
+
+
 class Grid:
-    """Local azimuthal equidistant 10x10 km grid, restricted to 50 km from origin."""
+    """Local azimuthal equidistant square grid around the scenario centre.
+
+    The side and the district radius come from the scenario, so one grid can cover a
+    harbour approach and another a whole voyage. CELL is the default side only.
+    """
     CELL=10000
-    def __init__(self, work): self.work=work
+    def __init__(self, work):
+        self.work=work
+        self.cell=int(work.get('cell') or self.CELL)
+        self.radius=int(work.get('radius') or 50000)
     def xy(self, lat, lon):
         if self.work.get('crs')!='EPSG:4284':raise ValueError('Центр сценария не имеет системы координат. Задайте центр сетки в СК-42 в настройках; прежняя сетка сохранена в архиве.')
         r=SK42_GEODESIC.Inverse(self.work['lat'],self.work['lon'],lat,lon)
-        if r['s12']>self.work['radius']: raise ValueError('Позиция вне района сетки: более 50 км от её центра.')
+        if r['s12']>self.radius: raise ValueError(f'Позиция вне района сетки: более {self.radius/1000:g} км от её центра.')
         a=math.radians(r['azi1']); return r['s12']*math.sin(a),r['s12']*math.cos(a)
     def key(self, lat, lon):
-        x,y=self.xy(lat,lon);return f'{math.floor(x/self.CELL)}:{math.floor(y/self.CELL)}'
+        x,y=self.xy(lat,lon);return f'{math.floor(x/self.cell)}:{math.floor(y/self.cell)}'
     def position(self,x,y):
         r=SK42_GEODESIC.Direct(self.work['lat'],self.work['lon'],math.degrees(math.atan2(x,y)),math.hypot(x,y));return [r['lat2'],r['lon2']]
     def polygon(self,key):
-        x,y=(int(v)*self.CELL for v in key.split(':'));return [self.position(x+dx,y+dy) for dx,dy in ((0,0),(self.CELL,0),(self.CELL,self.CELL),(0,self.CELL))]
+        x,y=(int(v)*self.cell for v in key.split(':'));return [self.position(x+dx,y+dy) for dx,dy in ((0,0),(self.cell,0),(self.cell,self.cell),(0,self.cell))]
 
 
 class Workflow:
@@ -203,7 +233,7 @@ class Workflow:
             db.execute('CREATE TABLE IF NOT EXISTS grid_cells(cell TEXT, phase INTEGER, body TEXT NOT NULL, PRIMARY KEY(cell,phase))')
             db.execute('CREATE TABLE IF NOT EXISTS work_options(key TEXT PRIMARY KEY, body TEXT NOT NULL)')
             if not db.execute('SELECT 1 FROM phases').fetchone():
-                body={'id':1,'name':'Калибровка','delay1':model['delay1'],'delay2':model['delay2'],'common1':0.,'common2':0.,'grid_origin':{k:work.get(k) for k in ('lat','lon','crs')},'model_version':fingerprint(model),'created':now()}
+                body={'id':1,'name':'Калибровка','delay1':model['delay1'],'delay2':model['delay2'],'common1':0.,'common2':0.,'grid_origin':{k:work.get(k) for k in ('lat','lon','crs','cell','radius')},'model_version':fingerprint(model),'created':now()}
                 db.execute('INSERT INTO phases VALUES(1,?)',(dumps(body),))
             latest=db.execute('SELECT id,body FROM phases ORDER BY id DESC LIMIT 1').fetchone()
             phase=json.loads(latest[1])
@@ -242,7 +272,7 @@ class Workflow:
         with self.lock:
             if self.active:raise ValueError('Остановите запись перед фиксацией задержек.')
             body={k:number(data[k]) for k in ('delay1','delay2','common1','common2')}
-            body|={'grid_origin':{k:self.work.get(k) for k in ('lat','lon','crs')},'name':str(data.get('name','Задержки введены')).strip()[:100] or 'Задержки введены','model_version':fingerprint(model),'created':now()}
+            body|={'grid_origin':{k:self.work.get(k) for k in ('lat','lon','crs','cell','radius')},'name':str(data.get('name','Задержки введены')).strip()[:100] or 'Задержки введены','model_version':fingerprint(model),'created':now()}
             with self.db() as db:
                 key=db.execute('SELECT COALESCE(MAX(id),0)+1 FROM phases').fetchone()[0];body['id']=key
                 db.execute('INSERT INTO phases VALUES(?,?)',(key,dumps(body)))
@@ -548,6 +578,39 @@ class Workflow:
         spread=sorted(math.hypot(p['x']-(east or 0),p['y']-(north or 0)) for p in cloud)
         current=self.phase()
         return {'count':len(rows),'paired':len(paired),'metrics':metrics,'groups':len(groups),'mean1':mean1,'mean2':mean2,'phase':current,'compatible':compatible,'recommendation_phase':paired[0]['phase'] if paired and compatible else None,'warning':'' if compatible else 'Разные этапы, модели или демо/реальные данные: общая рекомендация недоступна.','north':north,'east':east,'bearing':math.degrees(math.atan2(east,north))%360 if north is not None and math.hypot(north,east)>1e-4 else None,'rms':math.sqrt(statistics.fmean(d*d for d in distances)) if distances else None,'error95':distances[math.ceil(len(distances)*.95)-1] if distances else None,'r95':spread[math.ceil(len(spread)*.95)-1] if spread else None,'cloud':cloud,'outliers':sum(d>number(data.get('threshold',50)) for d in distances),'threshold':number(data.get('threshold',50)),'suggested_delay1':current['delay1']+mean1 if mean1 is not None and paired[0]['phase']==current['id'] else None,'suggested_delay2':current['delay2']+mean2 if mean2 is not None and paired[0]['phase']==current['id'] else None}
+    def fit_area(self):
+        """Centre and radius that cover every recorded GNSS position of the scenario.
+
+        The grid is a local azimuthal equidistant projection, so the centre is chosen to
+        minimise the largest distance to a fix rather than to average the coordinates: a
+        voyage track is a line, and its mean sits off the span it has to cover.
+        """
+        points=[]
+        with self.db() as db:
+            for (body,) in db.execute('SELECT body FROM readings'):
+                row=json.loads(body)
+                if row.get('gnss_lat') is not None and row.get('gnss_lon') is not None:
+                    points.append((row['gnss_lat'],row['gnss_lon']))
+        if not points:raise ValueError('В сценарии нет записей с координатами ГНСС.')
+        lats=[p[0] for p in points];lons=[p[1] for p in points]
+        sample=points[::max(1,len(points)//400)]
+        def furthest(lat,lon):return max(SK42_GEODESIC.Inverse(lat,lon,*p)['s12'] for p in sample)
+        lat,lon=(min(lats)+max(lats))/2,(min(lons)+max(lons))/2
+        step=max(max(lats)-min(lats),max(lons)-min(lons))/2 or .01
+        best=furthest(lat,lon)
+        # Local descent on a shrinking cross: the furthest-point distance is convex enough
+        # here, and a few dozen probes beat scanning a grid of candidates.
+        while step>1e-4:
+            moved=False
+            for dlat,dlon in ((step,0),(-step,0),(0,step),(0,-step)):
+                value=furthest(lat+dlat,lon+dlon)
+                if value<best:best,lat,lon=value,lat+dlat,lon+dlon;moved=True;break
+            if not moved:step/=2
+        radius=max(SK42_GEODESIC.Inverse(lat,lon,*p)['s12'] for p in points)
+        # Round up to a whole ten kilometres and leave a margin for work beyond the track.
+        radius=min(RADIUS_LIMITS[1],int(math.ceil(radius/10000)*10000+20000))
+        return {'lat':round(lat,6),'lon':round(lon,6),'radius':radius,'points':len(points),
+                'span':round(max(SK42_GEODESIC.Inverse(lat,lon,*p)['s12'] for p in points))}
     def cells(self):
         with self.db() as db:return [json.loads(r[0]) for r in db.execute('SELECT body FROM grid_cells WHERE phase=? ORDER BY cell',(self.phase()['id'],))]
     def build(self,data,model):
@@ -562,7 +625,7 @@ class Workflow:
         for row in rows:
             try:groups[self.grid.key(row['gnss_lat'],row['gnss_lon'])].append(row)
             except ValueError:outside+=1
-        if not groups:raise ValueError('Выбранные измерения вне 50-км района сетки этого сценария.')
+        if not groups:raise ValueError(f'Выбранные измерения вне {self.grid.radius/1000:g}-км района сетки этого сценария.')
         with self.lock,self.db() as db:
             for key,group in groups.items():
                 proposal={'lp1':statistics.fmean(r['delta1'] for r in group)-common[0],'lp2':statistics.fmean(r['delta2'] for r in group)-common[1],'count':len(group),'sigma1':statistics.pstdev(r['delta1'] for r in group),'sigma2':statistics.pstdev(r['delta2'] for r in group),'rows':[r['id'] for r in group],'source_phase':group[0]['phase'],'baseline':data.get('baseline','after'),'common':common,'created':now()}
@@ -599,7 +662,7 @@ class Workflow:
             compiled=[]
             for cell in self.cells():
                 if cell['approved'] and cell['approved']['model_version']==cache_key[1] and cell['approved']['demo']==cache_key[2]:
-                    x,y=map(int,cell['cell'].split(':'));centre=self.grid.position((x+.5)*self.grid.CELL,(y+.5)*self.grid.CELL)
+                    x,y=map(int,cell['cell'].split(':'));centre=self.grid.position((x+.5)*self.grid.cell,(y+.5)*self.grid.cell)
                     compiled.append((cell,centre,ref.calculate(*centre)))
             self.approval_cache[cache_key]=compiled
         approved=self.approval_cache[cache_key]
@@ -627,7 +690,7 @@ class Workflow:
                     a=c['approved']
                     reference_point=centre if blind else precise
                     expected=cell_expected if blind else row_expected
-                    threshold=(self.grid.CELL*1.6 if blind else 80)/number(model['speed'])
+                    threshold=(self.grid.cell*1.6 if blind else 80)/number(model['speed'])
                     if any(abs(expected[i]-(row['lp1' if i==0 else 'lp2']+a['lp1' if i==0 else 'lp2']))>threshold for i in (0,1)):continue
                     try:
                         position=ref.solve(row['lp1']+a['lp1'],row['lp2']+a['lp2'],*reference_point)

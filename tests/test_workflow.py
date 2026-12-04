@@ -411,6 +411,75 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(restarted.recordings()[0]['status'],'interrupted');self.assertEqual(restarted.status()['status'],'stopped')
         for value in (0,2,120):
             with self.assertRaises(ValueError):restarted.start({'interval':value},DEFAULT_MODEL)
+    def test_grid_side_and_district_come_from_the_scenario(self):
+        # A voyage-wide layer: 100 km squares inside an 800 km district. The default 10 km
+        # grid refuses a position 300 km out, this one places it in a square.
+        from geographiclib.geodesic import Geodesic
+        far=Geodesic(6378245,1/298.3).Direct(self.lat,self.lon,225,300000)
+        with self.assertRaises(ValueError):self.w.grid.key(far['lat2'],far['lon2'])
+        work=self.app.works.set_centre(self.app.work['id'],{'lat':self.lat,'lon':self.lon,'cell':100000,'radius':800000})
+        grid=Grid(work)
+        self.assertEqual((grid.cell,grid.radius),(100000,800000))
+        key=grid.key(far['lat2'],far['lon2'])
+        self.assertEqual(key,'-3:-3')
+        poly=grid.polygon(key)
+        # The azimuthal equidistant projection is exact at the centre and stretches with
+        # distance: 300 km out a 100 km side measures 99.96 km. That 0.04% is far below the
+        # spatial gradient of the correction, so squares stay comparable across a voyage.
+        side=Geodesic(6378245,1/298.3).Inverse(*poly[0],*poly[1])['s12']
+        self.assertAlmostEqual(side,100000,delta=100)
+
+    def test_grid_geometry_rejects_sides_outside_the_measured_range(self):
+        from calibration.workflow import grid_geometry,CELL_LIMITS
+        self.assertEqual(grid_geometry({}),(Grid.CELL,50000))
+        self.assertEqual(grid_geometry({'cell':25000,'radius':700000}),(25000,700000))
+        for bad in ({'cell':CELL_LIMITS[0]-1},{'cell':CELL_LIMITS[1]+1},{'radius':999},
+                    {'radius':1000001},{'cell':60000,'radius':50000}):
+            with self.assertRaises(ValueError):grid_geometry(bad)
+
+    def test_resizing_the_district_opens_a_new_layer_and_keeps_the_old_squares(self):
+        self.record([(.4,-.7)])
+        old=self.w.build({},DEFAULT_MODEL)['cells'];self.w.approve({'cells':[c['cell'] for c in old]})
+        self.assertEqual(len(self.w.cells()),1)
+        phases=len(self.w.phases())
+        self.app.api('/api/work/centre',{'lat':self.lat,'lon':self.lon,'cell':50000,'radius':400000})
+        self.assertEqual(len(self.w.phases()),phases+1)
+        self.assertIn('квадрат 50 км',self.w.phase()['name'])
+        self.assertEqual(self.w.phase()['grid_origin']['cell'],50000)
+        # The new layer starts empty; the approved square stays readable under its phase.
+        self.assertEqual(self.w.cells(),[])
+        with self.w.db() as db:
+            kept=db.execute('SELECT COUNT(*) FROM grid_cells WHERE phase=?',(phases,)).fetchone()[0]
+        self.assertEqual(kept,1)
+        self.assertEqual(self.w.grid.cell,50000)
+
+    def test_unchanged_district_does_not_create_a_phase(self):
+        phases=len(self.w.phases())
+        self.app.api('/api/work/centre',{'lat':self.lat,'lon':self.lon})
+        self.assertEqual(len(self.w.phases()),phases)
+
+    def test_fit_area_covers_every_recorded_fix(self):
+        from geographiclib.geodesic import Geodesic
+        geod=Geodesic(6378245,1/298.3)
+        with self.assertRaises(ValueError):self.w.fit_area()
+        # A line of fixes 200 km long: the centre has to sit on the line, not at the
+        # scenario origin, and the radius has to reach both ends.
+        legs=[geod.Direct(self.lat,self.lon,45,d) for d in (0,50000,100000,150000,200000)]
+        self.w.start({'name':'Переход'},DEFAULT_MODEL)
+        for i,leg in enumerate(legs):
+            row=self.reading(i);row|={'gnss_lat':leg['lat2'],'gnss_lon':leg['lon2']}
+            self.w.write(row,clock=i*2)
+        self.w.command('stop')
+        fit=self.w.fit_area()
+        self.assertEqual(fit['points'],len(legs))
+        furthest=max(geod.Inverse(fit['lat'],fit['lon'],leg['lat2'],leg['lon2'])['s12'] for leg in legs)
+        self.assertLess(furthest,101000)
+        self.assertGreaterEqual(fit['radius'],furthest)
+        self.assertEqual(fit['radius']%10000,0)
+        # The suggestion is usable as it stands.
+        grid=Grid(self.app.works.set_centre(self.app.work['id'],{'lat':fit['lat'],'lon':fit['lon'],'cell':25000,'radius':fit['radius']}))
+        for leg in legs:grid.key(leg['lat2'],leg['lon2'])
+
     def test_grid_metric_dimensions_and_bounds(self):
         poly=self.w.grid.polygon('0:0')
         from geographiclib.geodesic import Geodesic

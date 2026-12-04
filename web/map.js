@@ -807,15 +807,19 @@ function autoDetectCoordFormat(str){const s=String(str||'');if(/″|″|''/.test
   if(state.project?.work)await workChanged(state.project.work);
   async function poll(){try{if(doc)await refresh();}catch(e){error(e.message);}setTimeout(poll,3000);}setTimeout(poll,3000);
  }
+ // The zoom at which squares become legible scales with their side: a 10 km grid needs
+ // zoom 7, a 100 km grid is readable three steps further out.
+ function gridZoomFloor(side){return Math.max(2,7-Math.round(Math.log2((side||10000)/10000)));}
  async function refreshGrid(){
-  if(!gridShown||!gridLayer||map.getZoom()<7)return;
+  if(!gridShown||!gridLayer||map.getZoom()<gridZoomFloor(work?.cell))return;
   const version=epoch,c=map.getCenter().wrap();
   try{const value=await api('/api/grid/view',{lat:c.lat,lon:c.lng,half:8,map_coordinates:true});if(version!==epoch||!gridShown)return;gridLayer.clearLayers();
+   const labelZoom=gridZoomFloor(value.cell)+2;
    for(const cell of value.cells){L.polygon(cell.polygon,{color:cell.approved?'#24704e':'#7f998d',weight:1,fillOpacity:cell.approved?.08:0,interactive:false}).addTo(gridLayer);
-    if(cell.approved&&map.getZoom()>=9){const mid=L.polygon(cell.polygon).getBounds().getCenter();const content=document.createElement('div');content.className='grid-cell-label';for(const n of [cell.approved.lp1,cell.approved.lp2]){const span=document.createElement('span');span.textContent=format(n);content.append(span);}L.marker(mid,{interactive:false,icon:L.divIcon({className:'',html:content,iconSize:[76,30],iconAnchor:[38,15]})}).addTo(gridLayer);}}
+    if(cell.approved&&map.getZoom()>=labelZoom){const mid=L.polygon(cell.polygon).getBounds().getCenter();const content=document.createElement('div');content.className='grid-cell-label';for(const n of [cell.approved.lp1,cell.approved.lp2]){const span=document.createElement('span');span.textContent=format(n);content.append(span);}L.marker(mid,{interactive:false,icon:L.divIcon({className:'',html:content,iconSize:[76,30],iconAnchor:[38,15]})}).addTo(gridLayer);}}
   }catch(e){error(e.message);}
  }
- function showGrid(){switchView('map');gridShown=true;el('map-show-grid').checked=true;setFollow(false);const p=lastFix;if(p?.map_position)map.setView(latlng(p),10,{animate:false});else if(work?.crs==='EPSG:4284')run(async()=>{const value=await api('/api/map/convert',{points:[work]});map.setView([value.points[0].lat,value.points[0].lon],10,{animate:false});await refreshGrid();});resize();refreshGrid();}
+ function showGrid(){switchView('map');gridShown=true;el('map-show-grid').checked=true;setFollow(false);const p=lastFix;if(p?.map_position)map.setView(latlng(p),gridZoomFloor(work?.cell)+3,{animate:false});else if(work?.crs==='EPSG:4284')run(async()=>{const value=await api('/api/map/convert',{points:[work]});map.setView([value.points[0].lat,value.points[0].lon],gridZoomFloor(work?.cell)+3,{animate:false});await refreshGrid();});resize();refreshGrid();}
 
  function openRouteManager(){switchView('map');page('routes');sidebar(true);bringToFront(el('map-sidebar'));}
  function savedRoutes(){return (doc?.routes||[]).filter(r=>!r.deleted).map(r=>({id:r.id,name:r.name,points:(doc.points||[]).filter(p=>!p.deleted&&p.route===r.id).sort((a,b)=>a.order-b.order).map(p=>({id:p.id,name:p.name,lat:p.lat,lon:p.lon}))}));}
