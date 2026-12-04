@@ -33,9 +33,13 @@ RAW_CSV_HEADERS = ('Время UTC','ГНСС широта, °','ГНСС дол
 
 def now(): return datetime.now(timezone.utc).isoformat()
 def dumps(value): return json.dumps(value, ensure_ascii=False, allow_nan=False)
-# Names and lane widths do not enter the reference line of position, so changing them
-# must not make past measurements incomparable with the current model.
-NOT_IN_FINGERPRINT = ('station_names', 'lane1', 'lane2')
+# Names, lane widths and the second receiver's own input datum do not enter the
+# reference line of position, so changing them must not make past measurements
+# incomparable with the current model. Lines of position are read in microseconds,
+# and rns2_datum only converts the position that receiver reports about itself:
+# leaving it in meant that merely connecting a second receiver opened a new phase
+# and reset the layer of squares.
+NOT_IN_FINGERPRINT = ('station_names', 'lane1', 'lane2', 'rns2_datum')
 def fingerprint(model): return hashlib.sha256(json.dumps({key:value for key,value in model.items() if key not in NOT_IN_FINGERPRINT}, sort_keys=True).encode()).hexdigest()[:16]
 
 

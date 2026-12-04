@@ -478,6 +478,8 @@ class WorkflowTests(unittest.TestCase):
         before=fingerprint(model)
         model['lane1']=model['lane2']=12.8
         self.assertEqual(fingerprint(model),before)
+        model['rns2_datum']='wgs84'
+        self.assertEqual(fingerprint(model),before)
         model['delay1']=model['delay1']+1
         self.assertNotEqual(fingerprint(model),before)
 
