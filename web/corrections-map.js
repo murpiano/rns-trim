@@ -19,6 +19,8 @@ window.correctionsMap=(()=>{
   if(!gridLayer)return;
   const version=++gridVersion;gridLayer.clearLayers();if(!el('correction-show-grid').checked||map.getZoom()<zoomFloor(gridData?.work?.lat_step))return;
   const c=map.getCenter().wrap(),value=await api('/api/grid/view',{lat:c.lat,lon:c.lng,half:8,map_coordinates:true});if(version!==gridVersion)return;
+  // Two steps above the zoom that draws the cells: at one step a cell is narrower
+  // than the label, and neighbouring labels overlap and clip each other's names.
   const labelZoom=zoomFloor(value.lat_step)+2;
   for(const cell of value.cells){const polygon=L.polygon(cell.polygon,{color:cell.approved?'#24704e':'#7f998d',weight:1,fillOpacity:cell.approved?.08:0,interactive:false}).addTo(gridLayer);if(cell.approved&&map.getZoom()>=labelZoom){const div=document.createElement('div');div.className='grid-cell-label';
    // The square's own name first, then what to enter: LP1 red above, LP2 green below.

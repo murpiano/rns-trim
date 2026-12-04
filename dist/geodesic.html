@@ -104,28 +104,24 @@ body.map-mode main{max-width:none;padding:18px 24px}.map-mode .page-title{displa
 .workspace-app .route-select-row #route-delete{font-size:10px;flex:none}
 .workspace-app .analysis-table th,.workspace-app .analysis-table td{min-width:0}
 .workspace-app .recommendation-table{width:auto;min-width:320px}
-.workspace-app .grid-entry-table{width:100%;min-width:0;table-layout:fixed}
+
 .workspace-app #analysis-points-filter{position:relative;flex:none;margin:0}
 .workspace-app #analysis-points-filter summary{padding:3px 7px;border:1px solid var(--line);border-radius:5px;white-space:nowrap;font-size:11px;line-height:20px}
 .workspace-app .analysis-points-options{position:static;min-width:180px;max-height:180px;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:5px;padding:4px 7px}
 .workspace-app .analysis-points-options .check-label{display:flex;align-items:center;gap:6px;margin:0;padding:3px;font-size:11px;white-space:nowrap}
 .workspace-app .analysis-points-options input{width:15px;height:15px;min-height:0;flex:none}
 .workspace-app .recommendation-table th,.workspace-app .recommendation-table td{padding:4px 8px;font-size:11px}
-.workspace-app .grid-entry-table th,.workspace-app .grid-entry-table td{padding:3px 4px;font-size:10px;overflow-wrap:anywhere}
-.workspace-app .recommendation-table th,.workspace-app .grid-entry-table th{position:static}
+
+.workspace-app .recommendation-table th{position:static}
 /* Compact correction workbench and map layer menus. */
 .workspace-app #corrections-view:not([hidden]){display:flex;overflow:hidden;scrollbar-gutter:auto}
-.corrections-layout{display:grid;grid-template-columns:280px minmax(0,1fr);gap:6px;min-height:0;flex:1;width:100%}
-.corrections-sidebar{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:8px;overflow:auto;min-height:0;scrollbar-gutter:stable;font-size:11px}
-.corrections-title{display:flex;align-items:center;justify-content:space-between;gap:5px;margin-bottom:6px}.corrections-title strong{font-size:13px}
-.corrections-sidebar label{display:block;font-size:10px;margin:4px 0 2px}.corrections-sidebar select,.corrections-sidebar input{min-height:26px;font-size:11px;padding:3px 5px}
-.grid-mode{border:0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:4px 0;padding:4px 0}.grid-mode legend{font-size:11px;font-weight:600}.grid-mode label{display:inline-flex;align-items:center;gap:3px;margin:0 7px 0 0;white-space:nowrap}.grid-mode input{min-height:0;accent-color:var(--primary)}
-.corrections-sidebar .route-import-row select{flex:1;min-width:0}.corrections-sidebar .route-import-row .file-button{flex:none;white-space:nowrap}.corrections-file-actions{display:flex;justify-content:flex-end;margin-top:3px}.grid-entry{margin-top:8px}.grid-entry h3{margin:0 0 6px}
+.corrections-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;min-height:0;flex:1;width:100%}
+.map-float-panel{position:absolute;top:8px;left:8px;z-index:650;display:flex;align-items:center;gap:4px;max-width:min(560px,calc(100% - 16px));padding:4px 5px;font-size:11px;background:var(--surface);border:1px solid var(--line);border-radius:5px;box-shadow:0 2px 8px #172d4020}.map-float-panel select{flex:1;min-width:0;min-height:24px;font-size:11px;padding:2px 4px}.map-float-panel .file-button{flex:none;white-space:nowrap}.map-float-panel .text-button{flex:none;white-space:nowrap}.map-float-panel .field-error{flex:none;margin:0}.map-float-panel .field-error:empty{display:none}
 .grid-cell-name{color:var(--muted);font-size:10px;letter-spacing:.2px}.grid-lp1{color:#a12e37!important}.grid-lp2{color:#24704e!important}.grid-cell-label .grid-lp1,.grid-cell-label .grid-lp2{font-weight:700}
 .corrections-map-frame{position:relative;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden}.corrections-map-frame #corrections-map{width:100%;flex:1;min-height:0;background:var(--chart-water)}
 .map-display-menu{position:absolute;z-index:650;right:8px;top:8px;width:max-content;max-width:220px;font-size:11px;background:var(--surface);border:1px solid var(--line);border-radius:5px;box-shadow:0 2px 8px #172d4020}.map-display-menu summary{cursor:pointer;list-style:none;padding:6px 9px;font-weight:600;color:var(--primary)}.map-display-menu summary::-webkit-details-marker{display:none}.map-display-menu summary::after{content:' ▾'}.map-display-menu[open] summary::after{content:' ▴'}.map-display-menu>div{display:grid;gap:4px;padding:5px 9px 8px;border-top:1px solid var(--line)}.map-display-menu label{display:flex;align-items:center;gap:5px;white-space:nowrap;margin:0;font-size:11px}.map-display-menu input{min-height:0;width:15px;height:15px;margin:0;accent-color:var(--primary)}.workspace-app .map-frame .map-floating-tools{top:44px}
 .log-folder-fields{padding:3px 0 6px}.log-folder-row{display:flex;gap:6px}.log-folder-row input{flex:1;min-width:0}.log-folder-row button{flex:none}.log-folder-fields #save-log-folder{margin-top:6px}
-@media(max-width:700px){.corrections-layout{grid-template-columns:245px minmax(0,1fr)}.grid-mode label{display:flex;margin:2px 0}}
+@media(max-width:700px){.map-float-panel{max-width:calc(100% - 16px)}}
 /* Nautical chart: quiet controls, legible coastline, full map viewport. */
 :root{--map-panel:#eef1f0;--map-border:#b8c6c8}
 .workspace-app .navigation-layout,.workspace-app .navigation-layout.sidebar-collapsed{grid-template-columns:minmax(0,1fr);gap:0}
