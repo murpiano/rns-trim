@@ -33,7 +33,10 @@ RAW_CSV_HEADERS = ('Время UTC','ГНСС широта, °','ГНСС дол
 
 def now(): return datetime.now(timezone.utc).isoformat()
 def dumps(value): return json.dumps(value, ensure_ascii=False, allow_nan=False)
-def fingerprint(model): return hashlib.sha256(json.dumps({key:value for key,value in model.items() if key!='station_names'}, sort_keys=True).encode()).hexdigest()[:16]
+# Names and lane widths do not enter the reference line of position, so changing them
+# must not make past measurements incomparable with the current model.
+NOT_IN_FINGERPRINT = ('station_names', 'lane1', 'lane2')
+def fingerprint(model): return hashlib.sha256(json.dumps({key:value for key,value in model.items() if key not in NOT_IN_FINGERPRINT}, sort_keys=True).encode()).hexdigest()[:16]
 
 
 def vector(lat, lon, target_lat, target_lon):
@@ -613,8 +616,72 @@ class Workflow:
                 'span':round(max(SK42_GEODESIC.Inverse(lat,lon,*p)['s12'] for p in points))}
     def cells(self):
         with self.db() as db:return [json.loads(r[0]) for r in db.execute('SELECT body FROM grid_cells WHERE phase=? ORDER BY cell',(self.phase()['id'],))]
+    def grid_rows(self,data,model):
+        """Measurements ready for the grid: one combined residual per reading.
+
+        Imported recordings keep raw lines of position only, so the reference is
+        computed here instead of being read back. The phase, the model and the
+        demo flag belong to the recording that holds the reading. Where a reading
+        carries two receivers, their residuals are averaged, as the voyage report
+        did instrument by instrument; where it carries one, that one is taken.
+
+        A receiver reads its line of position a whole number of lanes away from
+        the true one, and which lane it caught is its own business. The lane is
+        chosen against the residual the district as a whole shows, not against
+        zero: choosing needs an accuracy of half a lane, and across a district
+        the residual varies by about a microsecond, so one district-wide norm is
+        ample. A per-square norm was tried and is wrong — in a square where most
+        rows are rubbish the norm lands on the rubbish and drags the rest to it.
+        Shifting by whole lanes cannot bend a reading towards the norm: it only
+        picks the lane, and what the correction is inside that lane still comes
+        from the measurement. A reading that stays far from the norm under every
+        lane is not a lane error but a bad reading, and the threshold drops it.
+        """
+        lanes=[model.get('lane1'),model.get('lane2')]
+        limit=number(data.get('threshold',3)) if data.get('threshold') not in (None,'') else None
+        if limit is not None and limit<=0:raise ValueError('Порог остатка должен быть положительным, в мкс.')
+        for lane in lanes:
+            if lane and limit is not None and limit>=number(lane)/2:
+                raise ValueError('Порог остатка должен быть меньше половины дорожки.')
+        with self.db() as db:
+            recordings={key:json.loads(body) for key,body in db.execute('SELECT id,body FROM recordings').fetchall()}
+        reference=Reference(model)
+        def fold(residual,lane,expected):
+            return residual if not lane else residual-round((residual-expected)/lane)*lane
+        measured=[]
+        for row in self.rows(data):
+            record=recordings.get(row.get('recording'))
+            if record is None or row.get('gnss_lat') is None or row.get('gnss_lon') is None:continue
+            try:references=reference.calculate(row['gnss_lat'],row['gnss_lon'])
+            except ValueError:continue
+            measured.append((row,record,[[references[index]-row[field+str(index+1)]
+                                          for field in ('lp','rns2_lp') if row.get(field+str(index+1)) is not None]
+                                         for index in (0,1)]))
+        norms=[]
+        for index in (0,1):
+            zeroed=[fold(value,lanes[index],0.) for _,_,residuals in measured for value in residuals[index]]
+            norms.append(statistics.median(zeroed) if zeroed else 0.)
+        result=[];folded=[0,0];dropped=[0,0]
+        for row,record,residuals in measured:
+            deltas=[]
+            for index in (0,1):
+                values=[]
+                for value in residuals[index]:
+                    kept=fold(value,lanes[index],norms[index])
+                    if lanes[index] and abs(kept-value)>1e-9:folded[index]+=1
+                    if limit is not None and abs(kept-norms[index])>limit:dropped[index]+=1;continue
+                    values.append(kept)
+                deltas.append(statistics.fmean(values) if values else None)
+            if deltas[0] is None or deltas[1] is None:continue
+            result.append(row|{'delta1':deltas[0],'delta2':deltas[1],'phase':record.get('phase'),
+                               'model_version':record.get('model_version'),'demo':bool(record.get('demo')),
+                               'crs':(record.get('model') or {}).get('crs')})
+        return result,{'lane1':lanes[0],'lane2':lanes[1],'threshold':limit,
+                       'norm1':round(norms[0],4),'norm2':round(norms[1],4),
+                       'folded1':folded[0],'folded2':folded[1],
+                       'dropped1':dropped[0],'dropped2':dropped[1]}
     def build(self,data,model):
-        rows=[r for r in self.rows(data) if r.get('delta1') is not None and r.get('delta2') is not None]
+        rows,folding=self.grid_rows(data,model)
         if not rows:raise ValueError('Выберите измерения с эталонными и принятыми ЛП.')
         if len({(r['phase'],r['model_version'],r['demo'],r.get('crs','legacy-unknown')) for r in rows})!=1:raise ValueError('Для слоя выберите один этап, модель и тип данных.')
         if rows[0]['model_version']!=fingerprint(model):raise ValueError('Модель измерений отличается от текущей модели.')
@@ -628,14 +695,14 @@ class Workflow:
         if not groups:raise ValueError(f'Выбранные измерения вне {self.grid.radius/1000:g}-км района сетки этого сценария.')
         with self.lock,self.db() as db:
             for key,group in groups.items():
-                proposal={'lp1':statistics.fmean(r['delta1'] for r in group)-common[0],'lp2':statistics.fmean(r['delta2'] for r in group)-common[1],'count':len(group),'sigma1':statistics.pstdev(r['delta1'] for r in group),'sigma2':statistics.pstdev(r['delta2'] for r in group),'rows':[r['id'] for r in group],'source_phase':group[0]['phase'],'baseline':data.get('baseline','after'),'common':common,'created':now()}
+                proposal={'lp1':statistics.fmean(r['delta1'] for r in group)-common[0],'lp2':statistics.fmean(r['delta2'] for r in group)-common[1],'count':len(group),'sigma1':statistics.pstdev(r['delta1'] for r in group),'sigma2':statistics.pstdev(r['delta2'] for r in group),'rows':[r['id'] for r in group],'source_phase':group[0]['phase'],'baseline':data.get('baseline','after'),'common':common,'folding':folding,'created':now()}
                 existing=db.execute('SELECT body FROM grid_cells WHERE cell=? AND phase=?',(key,self.phase()['id'])).fetchone()
                 cell=json.loads(existing[0]) if existing else {'cell':key,'phase':self.phase()['id'],'approved':None,'polygon':self.grid.polygon(key)}
                 cell|={'proposal':proposal,'model_version':fingerprint(model),'demo':group[0]['demo']}
                 # Existing approvals are immutable snapshots until explicitly replaced.
                 db.execute('INSERT INTO grid_cells VALUES(?,?,?) ON CONFLICT(cell,phase) DO UPDATE SET body=excluded.body',(key,self.phase()['id'],dumps(cell)))
         self.approval_cache.clear()
-        return {'cells':self.cells(),'outside':outside}
+        return {'cells':self.cells(),'outside':outside,'folding':folding}
     def approve(self,data):
         with self.lock,self.db() as db:
             for key in data.get('cells',[]):

@@ -429,6 +429,58 @@ class WorkflowTests(unittest.TestCase):
         side=Geodesic(6378245,1/298.3).Inverse(*poly[0],*poly[1])['s12']
         self.assertAlmostEqual(side,100000,delta=100)
 
+    def lane_record(self,shifts,lane=12.8):
+        """A recording of two receivers: the second one caught a lane away."""
+        model=copy.deepcopy(DEFAULT_MODEL);model['lane1']=model['lane2']=lane
+        self.w.start({'name':'дорожка'},model)
+        for i,(first,second) in enumerate(shifts):
+            row=self.reading(i)
+            row['lp1']=row['ref1']-first
+            row['rns2_lp1']=None if second is None else row['ref1']-second
+            row['rns2_lp2']=row['lp2']
+            self.w.write(row,clock=i*2)
+        self.w.command('stop')
+        return model
+
+    def test_lane_is_chosen_against_the_district_norm_and_receivers_are_averaged(self):
+        # One receiver reads the line of position honestly, the other a whole lane away.
+        # Folding must bring the second back and the two must average, not fight.
+        model=self.lane_record([(.4,13.2)]*4)
+        rows,folding=self.w.grid_rows({},model)
+        self.assertEqual(len(rows),4)
+        self.assertAlmostEqual(folding['norm1'],.4,places=3)
+        self.assertEqual(folding['folded1'],4)
+        self.assertEqual(folding['dropped1'],0)
+        for row in rows:self.assertAlmostEqual(row['delta1'],.4,places=6)
+        # Without a lane width nothing is folded and the average is halfway out.
+        plain=copy.deepcopy(model);plain.pop('lane1');plain.pop('lane2')
+        rows,folding=self.w.grid_rows({},plain)
+        self.assertEqual(folding['folded1'],0)
+        self.assertAlmostEqual(rows[0]['delta1'],6.8,places=6)
+
+    def test_a_reading_no_lane_can_explain_is_dropped_not_folded(self):
+        # A residual of 6 microseconds sits between two lanes: neither 6.0 nor -6.8 is
+        # anywhere near the district norm, so the reading is bad rather than shifted.
+        model=self.lane_record([(.4,None)]*4+[(6.,None)])
+        rows,folding=self.w.grid_rows({'threshold':3},model)
+        self.assertEqual(len(rows),4)
+        self.assertEqual(folding['dropped1'],1)
+        self.assertAlmostEqual(folding['norm1'],.4,places=3)
+        # Without a threshold the bad reading joins in and skews its square.
+        rows,folding=self.w.grid_rows({'threshold':''},model)
+        self.assertEqual(len(rows),5);self.assertEqual(folding['dropped1'],0)
+        with self.assertRaises(ValueError):self.w.grid_rows({'threshold':6.4},model)
+        with self.assertRaises(ValueError):self.w.grid_rows({'threshold':0},model)
+
+    def test_lane_width_does_not_make_past_measurements_incomparable(self):
+        from calibration.workflow import fingerprint
+        model=copy.deepcopy(DEFAULT_MODEL)
+        before=fingerprint(model)
+        model['lane1']=model['lane2']=12.8
+        self.assertEqual(fingerprint(model),before)
+        model['delay1']=model['delay1']+1
+        self.assertNotEqual(fingerprint(model),before)
+
     def test_grid_geometry_rejects_sides_outside_the_measured_range(self):
         from calibration.workflow import grid_geometry,CELL_LIMITS
         self.assertEqual(grid_geometry({}),(Grid.CELL,50000))
