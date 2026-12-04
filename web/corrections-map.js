@@ -12,13 +12,14 @@ window.correctionsMap=(()=>{
   for(const route of doc.routes||[]){if(route.deleted)continue;const ordered=points.filter(p=>p.route===route.id).sort((a,b)=>a.order-b.order);if(ordered.length>1)L.polyline(ordered.map(p=>[p.map_position.lat,p.map_position.lon]),{color:'#125c78',weight:2,interactive:false}).addTo(routeLayer);}
   for(const p of points)L.circleMarker([p.map_position.lat,p.map_position.lon],{radius:4,color:'#125c78',fillColor:'#fff',fillOpacity:1,weight:2,interactive:false}).bindTooltip(p.name).addTo(routeLayer);
  }
- // Legible zoom scales with the square side: 10 km needs zoom 7, 100 km three steps out.
- const zoomFloor=side=>Math.max(2,7-Math.round(Math.log2((side||10000)/10000)));
+ // Legible zoom scales with the cell's latitude step: 0.09 degrees (about 10 km) needs
+ // zoom 7, a step eight times that is readable three steps further out.
+ const zoomFloor=latStep=>Math.max(2,7-Math.round(Math.log2((latStep||.09)/.09)));
  async function grid(){
   if(!gridLayer)return;
-  const version=++gridVersion;gridLayer.clearLayers();if(!el('correction-show-grid').checked||map.getZoom()<zoomFloor(gridData?.work?.cell))return;
+  const version=++gridVersion;gridLayer.clearLayers();if(!el('correction-show-grid').checked||map.getZoom()<zoomFloor(gridData?.work?.lat_step))return;
   const c=map.getCenter().wrap(),value=await api('/api/grid/view',{lat:c.lat,lon:c.lng,half:8,map_coordinates:true});if(version!==gridVersion)return;
-  const labelZoom=zoomFloor(value.cell)+2;
+  const labelZoom=zoomFloor(value.lat_step)+2;
   for(const cell of value.cells){const polygon=L.polygon(cell.polygon,{color:cell.approved?'#24704e':'#7f998d',weight:1,fillOpacity:cell.approved?.08:0,interactive:false}).addTo(gridLayer);if(cell.approved&&map.getZoom()>=labelZoom){const div=document.createElement('div');div.className='grid-cell-label';for(const [i,n] of [cell.approved.lp1,cell.approved.lp2].entries()){const span=document.createElement('span');span.className=i?'grid-lp2':'grid-lp1';span.textContent=format(n);div.append(span);}L.marker(polygon.getBounds().getCenter(),{interactive:false,icon:L.divIcon({className:'',html:div,iconSize:[76,30],iconAnchor:[38,15]})}).addTo(gridLayer);}}
  }
  async function refresh(data){gridData=data;if(!map||!gridLayer)return;if(data.work.id!==workId){workId=data.work.id;track=[];lastTrackKey='';lastPosition=null;shipLayer.clearLayers();trackLayer.clearLayers();const converted=await api('/api/map/convert',{points:[data.work]});map.setView([converted.points[0].lat,converted.points[0].lon],Math.max(3,9-Math.round(Math.log2((data.work.radius||50000)/50000))),{animate:false});await routes();}await grid();resize();}

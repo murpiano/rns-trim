@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 from helper import opened
 from calibration.server import Application
-from calibration.workflow import Workflow, Grid, COLUMNS, fingerprint
+from calibration.workflow import Workflow, Grid, COLUMNS, fingerprint, SK42_GEODESIC
 from calibration.geometry import DEFAULT_MODEL,Reference
 from calibration.live import sentence
 
@@ -16,8 +16,13 @@ class WorkflowTests(unittest.TestCase):
         self.temp=TemporaryDirectory();self.root=Path(self.temp.name);self.app=opened(self.root);self.w=self.app.workflow
         self.lat,self.lon=self.app.work['lat'],self.app.work['lon']
     def tearDown(self):self.app.capture.stop();self.temp.cleanup()
+    CELL='5900N02600E'
+    EAST='5900N02700E'
+    def east(self):
+        """A position in the cell east of the one the readings fall in."""
+        lat,lon=self.w.grid.position(20,20);return lat,lon+self.w.grid.lon_step
     def reading(self,i=0,d1=.4,d2=-.7,point='14'):
-        # Avoid a floating boundary; the measured location is inside cell 0:0.
+        # Avoid a floating boundary; the measured location is inside cell 5900N02600E.
         lat,lon=self.w.grid.position(20,20);a,b=Reference(DEFAULT_MODEL).calculate(lat,lon)
         p=Reference(DEFAULT_MODEL).solve(a-d1,b-d2,lat,lon)
         return {'utc':f'2026-11-10T12:00:{i:02d}+00:00','source_time':f'12:00:{i:02d}','gnss_lat':lat,'gnss_lon':lon,'ref1':a,'ref2':b,'lp1':a-d1,'lp2':b-d2,'delta1':d1,'delta2':d2,'rns_lat':p['lat'],'rns_lon':p['lon'],'north':p['north'],'east':p['east'],'distance':p['distance'],'demo':False}
@@ -308,13 +313,13 @@ class WorkflowTests(unittest.TestCase):
         self.w.begin_grid_capture(DEFAULT_MODEL)
         for i,(a,b) in enumerate(((.2,-.4),(.6,-.8))):
             row=self.reading(i,a,b);self.assertTrue(self.w.write(row,clock=i*2));self.w.observe_grid(row,DEFAULT_MODEL)
-        first=next(c for c in self.w.cells() if c['cell']=='0:0')
+        first=next(c for c in self.w.cells() if c['cell']==self.CELL)
         self.assertIsNone(first['approved']);self.assertEqual(first['proposal']['count'],2)
-        row=self.reading(3,.3,-.5);row['gnss_lat'],row['gnss_lon']=self.w.grid.position(Grid.CELL+20,20)
+        row=self.reading(3,.3,-.5);row['gnss_lat'],row['gnss_lon']=self.east()
         self.assertTrue(self.w.write(row,clock=6));self.w.observe_grid(row,DEFAULT_MODEL)
-        first=next(c for c in self.w.cells() if c['cell']=='0:0')
+        first=next(c for c in self.w.cells() if c['cell']==self.CELL)
         self.assertAlmostEqual(first['approved']['lp1'],.4);self.assertAlmostEqual(first['approved']['lp2'],-.6)
-        self.w.end_grid_capture();self.assertIsNotNone(next(c for c in self.w.cells() if c['cell']=='1:0')['approved'])
+        self.w.end_grid_capture();self.assertIsNotNone(next(c for c in self.w.cells() if c['cell']==self.EAST)['approved'])
     def test_model_delay_change_starts_phase_with_current_delay(self):
         changed=copy.deepcopy(DEFAULT_MODEL);changed['delay1']=8.4;changed['delay2']=9.8
         self.app.api('/api/model',{'model':changed})
@@ -372,6 +377,14 @@ class WorkflowTests(unittest.TestCase):
     def test_autonomous_rns_solution_and_correction_without_gnss(self):
         row=self.reading();self.record([(.4,-.7)]);cell=self.w.build({},DEFAULT_MODEL)['cells'][0];self.w.approve({'cells':[cell['cell']]})
         p=self.w.autonomous(row['lp1'],row['lp2'],DEFAULT_MODEL)
+        # The other crossing of the same two lines of position is 77 km away; a known
+        # place on that side of the pair selects it instead.
+        far=self.w.autonomous(row['lp1'],row['lp2'],DEFAULT_MODEL,(58.5751,27.0505))
+        self.assertGreater(SK42_GEODESIC.Inverse(p['lat'],p['lon'],far['lat'],far['lon'])['s12'],50000)
+        line=SK42_GEODESIC.Inverse(p['lat'],p['lon'],far['lat'],far['lon'])
+        middle=SK42_GEODESIC.Direct(p['lat'],p['lon'],line['azi1'],line['s12']/2)
+        with self.assertRaises(ValueError):
+            self.w.autonomous(row['lp1'],row['lp2'],DEFAULT_MODEL,(middle['lat2'],middle['lon2']))
         autonomous={'lp1':row['lp1'],'lp2':row['lp2'],'rns_lat':p['lat'],'rns_lon':p['lon'],'demo':False}
         self.w.options({'apply':True,'position_source':'rns'});c=self.w.correct(autonomous,DEFAULT_MODEL)
         self.assertEqual(c['correction_status'],'Применена');self.assertNotIn('corrected_distance',c)
@@ -411,23 +424,24 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(restarted.recordings()[0]['status'],'interrupted');self.assertEqual(restarted.status()['status'],'stopped')
         for value in (0,2,120):
             with self.assertRaises(ValueError):restarted.start({'interval':value},DEFAULT_MODEL)
-    def test_grid_side_and_district_come_from_the_scenario(self):
-        # A voyage-wide layer: 100 km squares inside an 800 km district. The default 10 km
-        # grid refuses a position 300 km out, this one places it in a square.
+    def test_a_cell_keeps_its_name_when_the_district_moves(self):
+        # The point of naming a cell after its own corner: a printed correction stays
+        # valid when the district is moved or widened later.
+        before=self.w.grid.key(57.3,20.8)
+        self.assertEqual(before,'5700N02000E')
+        work=self.app.works.set_centre(self.app.work['id'],{'lat':54.,'lon':24.,'radius':900000})
+        self.assertEqual(Grid(work).key(57.3,20.8),before)
+        # A different step renames cells, which is why it opens a new layer.
+        work=self.app.works.set_centre(self.app.work['id'],{'lat':54.,'lon':24.,'radius':900000,'lat_step':1,'lon_step':2})
+        self.assertEqual(Grid(work).key(57.3,20.8),'5700N02000E')
+        self.assertEqual(Grid(work).key(57.8,21.8),'5700N02000E')
+
+    def test_a_district_still_bounds_what_the_scenario_accepts(self):
         from geographiclib.geodesic import Geodesic
-        far=Geodesic(6378245,1/298.3).Direct(self.lat,self.lon,225,300000)
+        far=Geodesic(6378245,1/298.3).Direct(self.lat,self.lon,225,700000)
         with self.assertRaises(ValueError):self.w.grid.key(far['lat2'],far['lon2'])
-        work=self.app.works.set_centre(self.app.work['id'],{'lat':self.lat,'lon':self.lon,'cell':100000,'radius':800000})
-        grid=Grid(work)
-        self.assertEqual((grid.cell,grid.radius),(100000,800000))
-        key=grid.key(far['lat2'],far['lon2'])
-        self.assertEqual(key,'-3:-3')
-        poly=grid.polygon(key)
-        # The azimuthal equidistant projection is exact at the centre and stretches with
-        # distance: 300 km out a 100 km side measures 99.96 km. That 0.04% is far below the
-        # spatial gradient of the correction, so squares stay comparable across a voyage.
-        side=Geodesic(6378245,1/298.3).Inverse(*poly[0],*poly[1])['s12']
-        self.assertAlmostEqual(side,100000,delta=100)
+        work=self.app.works.set_centre(self.app.work['id'],{'lat':self.lat,'lon':self.lon,'radius':900000})
+        self.assertTrue(Grid(work).key(far['lat2'],far['lon2']))
 
     def lane_record(self,shifts,lane=12.8):
         """A recording of two receivers: the second one caught a lane away."""
@@ -484,11 +498,11 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotEqual(fingerprint(model),before)
 
     def test_grid_geometry_rejects_sides_outside_the_measured_range(self):
-        from calibration.workflow import grid_geometry,CELL_LIMITS
-        self.assertEqual(grid_geometry({}),(Grid.CELL,50000))
-        self.assertEqual(grid_geometry({'cell':25000,'radius':700000}),(25000,700000))
-        for bad in ({'cell':CELL_LIMITS[0]-1},{'cell':CELL_LIMITS[1]+1},{'radius':999},
-                    {'radius':1000001},{'cell':60000,'radius':50000}):
+        from calibration.workflow import grid_geometry,DEFAULT_RADIUS
+        self.assertEqual(grid_geometry({}),((Grid.LAT_STEP,Grid.LON_STEP),DEFAULT_RADIUS))
+        self.assertEqual(grid_geometry({'lat_step':.25,'lon_step':.5,'radius':700000}),((.25,.5),700000))
+        for bad in ({'lat_step':.001},{'lat_step':3},{'lon_step':2.5},{'radius':999},
+                    {'radius':1000001},{'lat_step':.02}):
             with self.assertRaises(ValueError):grid_geometry(bad)
 
     def test_resizing_the_district_opens_a_new_layer_and_keeps_the_old_squares(self):
@@ -496,16 +510,16 @@ class WorkflowTests(unittest.TestCase):
         old=self.w.build({},DEFAULT_MODEL)['cells'];self.w.approve({'cells':[c['cell'] for c in old]})
         self.assertEqual(len(self.w.cells()),1)
         phases=len(self.w.phases())
-        self.app.api('/api/work/centre',{'lat':self.lat,'lon':self.lon,'cell':50000,'radius':400000})
+        self.app.api('/api/work/centre',{'lat':self.lat,'lon':self.lon,'lat_step':.25,'lon_step':.5,'radius':400000})
         self.assertEqual(len(self.w.phases()),phases+1)
-        self.assertIn('квадрат 50 км',self.w.phase()['name'])
-        self.assertEqual(self.w.phase()['grid_origin']['cell'],50000)
+        self.assertEqual(self.w.phase()['name'],"Район сетки: квадрат 15' на 30', радиус 400 км")
+        self.assertEqual(self.w.phase()['grid_origin']['lat_step'],.25)
         # The new layer starts empty; the approved square stays readable under its phase.
         self.assertEqual(self.w.cells(),[])
         with self.w.db() as db:
             kept=db.execute('SELECT COUNT(*) FROM grid_cells WHERE phase=?',(phases,)).fetchone()[0]
         self.assertEqual(kept,1)
-        self.assertEqual(self.w.grid.cell,50000)
+        self.assertEqual((self.w.grid.lat_step,self.w.grid.lon_step),(.25,.5))
 
     def test_unchanged_district_does_not_create_a_phase(self):
         phases=len(self.w.phases())
@@ -534,18 +548,24 @@ class WorkflowTests(unittest.TestCase):
         grid=Grid(self.app.works.set_centre(self.app.work['id'],{'lat':fit['lat'],'lon':fit['lon'],'cell':25000,'radius':fit['radius']}))
         for leg in legs:grid.key(leg['lat2'],leg['lon2'])
 
-    def test_grid_metric_dimensions_and_bounds(self):
-        poly=self.w.grid.polygon('0:0')
-        from geographiclib.geodesic import Geodesic
-        self.assertAlmostEqual(Geodesic(6378245,1/298.3).Inverse(*poly[0],*poly[1])['s12'],Grid.CELL,places=3)
+    def test_a_cell_name_reads_as_degrees_and_minutes(self):
+        self.assertEqual(Grid.label(57.5,20.),'5730N02000E')
+        self.assertEqual(Grid.label(-57.5,-20.),'5730S02000W')
+        self.assertEqual(Grid.corner('5730N02000E'),(57.5,20.))
+        for bad in ('0:0','5730X02000E','5730N02000',''):
+            with self.assertRaises(ValueError):Grid.corner(bad)
+        # The corners of a cell are whole degrees and minutes, in the order
+        # south-west, south-east, north-east, north-west.
+        self.assertEqual(self.w.grid.polygon('5730N02000E'),[[57.5,20.],[57.5,21.],[58.,21.],[58.,20.]])
+        self.assertEqual(self.w.grid.centre('5730N02000E'),[57.75,20.5])
         with self.assertRaises(ValueError):self.w.grid.key(0,0)
 
     def test_dr_seed_disambiguates_between_two_approved_cells(self):
-        # With 10 km cells a precise (DR/GNSS) seed deterministically selects a single
+        # A precise (DR/GNSS) seed deterministically selects a single
         # candidate cell by grid key; genuine multi-cell ambiguity (>1 match) is only
         # possible in the blind, no-position-estimate path (see test below).
         raw=self.reading();self.record([(.4,-.7)])
-        lat,lon=self.w.grid.position(Grid.CELL+20,20);a,b=Reference(DEFAULT_MODEL).calculate(lat,lon)
+        lat,lon=self.east();a,b=Reference(DEFAULT_MODEL).calculate(lat,lon)
         other=self.reading(4);other|={'gnss_lat':lat,'gnss_lon':lon,'ref1':a,'ref2':b,'delta1':a-raw['lp1'],'delta2':b-raw['lp2']}
         self.w.start({},DEFAULT_MODEL);self.w.write(other,clock=0);self.w.command('stop')
         cells=self.w.build({},DEFAULT_MODEL)['cells'];self.w.approve({'cells':[c['cell'] for c in cells]})
@@ -553,7 +573,7 @@ class WorkflowTests(unittest.TestCase):
         row={k:v for k,v in raw.items() if not k.startswith('gnss')}
         row['dr_lat'],row['dr_lon']=raw['gnss_lat'],raw['gnss_lon']
         result=self.w.correct(row,DEFAULT_MODEL)
-        self.assertEqual(result['correction_status'],'Применена');self.assertEqual(result['cell'],'0:0')
+        self.assertEqual(result['correction_status'],'Применена');self.assertEqual(result['cell'],self.CELL)
 
     def test_blind_rns_correction_still_works_without_any_dr_or_gnss(self):
         raw=self.reading();self.record([(.4,-.7)])

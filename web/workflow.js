@@ -63,21 +63,27 @@ window.workflowUI=(()=>{
   }
   function analysisTab(cloud){el('analysis-points-filter').open=false;el('analysis-table-panel').hidden=cloud;el('analysis-cloud-panel').hidden=!cloud;el('analysis-table-tab').setAttribute('aria-pressed',String(!cloud));el('analysis-cloud-tab').setAttribute('aria-pressed',String(cloud));}
   const km=m=>m==null?'—':String(Number((m/1000).toFixed(3)));
+  // A cell step is written the way it is read off a chart: whole degrees where it
+  // divides into them, whole minutes otherwise.
+  const step=d=>{if(d==null)return '—';const m=Math.round(d*60);return m%60?`${m}′`:`${m/60}°`;};
   function renderGridArea(){
-    const cell=gridWork?.cell||10000,radius=gridWork?.radius||50000;
-    el('grid-title').textContent=`Поправки ${km(cell)} × ${km(cell)} км`;
-    document.querySelector('#correction-show-grid').closest('label').lastChild.textContent=` Сетка ${km(cell)} км`;
-    el('correction-show-grid').setAttribute('aria-label',`Сетка ${km(cell)} км`);
-    el('map-show-grid')?.setAttribute('aria-label',`Сетка ${km(cell)} км`);
+    const lat=gridWork?.lat_step,lon=gridWork?.lon_step,radius=gridWork?.radius;
+    const size=`${step(lat)} × ${step(lon)}`;
+    el('grid-title').textContent=`Поправки ${size}`;
+    document.querySelector('#correction-show-grid').closest('label').lastChild.textContent=` Сетка ${size}`;
+    el('correction-show-grid').setAttribute('aria-label',`Сетка ${size}`);
+    el('map-show-grid')?.setAttribute('aria-label',`Сетка ${size}`);
     if(areaDirty||document.activeElement?.closest('#grid-area-form'))return;
-    el('grid-cell-size').value=km(cell);el('grid-radius').value=km(radius);
+    el('grid-lat-step').value=lat==null?'':Math.round(lat*60);
+    el('grid-lon-step').value=lon==null?'':Math.round(lon*60);
+    el('grid-radius').value=km(radius);
     el('grid-centre-lat').value=gridWork?.lat??'';el('grid-centre-lon').value=gridWork?.lon??'';
   }
   function renderGridPhases(){
     const phases=info?.phases||[];
     el('grid-phase-rows').innerHTML=phases.length?phases.map(p=>{
       const origin=p.grid_origin||{},current=p.id===gridPhase?.id;
-      return `<tr${current?' class="current-phase"':''}><td>${p.id}${current?' · текущий':''}</td><td>${escapeHTML(p.name)}</td><td>${format(p.delay1,false)} / ${format(p.delay2,false)}</td><td>${format(p.common1)} / ${format(p.common2)}</td><td>${origin.cell?escapeHTML(km(origin.cell))+' км':'—'}</td><td>${current?grid.length:'—'}</td><td>${escapeHTML(p.created)}</td></tr>`;
+      return `<tr${current?' class="current-phase"':''}><td>${p.id}${current?' · текущий':''}</td><td>${escapeHTML(p.name)}</td><td>${format(p.delay1,false)} / ${format(p.delay2,false)}</td><td>${format(p.common1)} / ${format(p.common2)}</td><td>${origin.lat_step?escapeHTML(`${step(origin.lat_step)} × ${step(origin.lon_step)}`):'—'}</td><td>${current?grid.length:'—'}</td><td>${escapeHTML(p.created)}</td></tr>`;
     }).join(''):'<tr><td colspan="7" class="empty-table">Этапов нет.</td></tr>';
   }
   // What to dial into the receiver here and now: the delay of the current phase plus the
@@ -138,17 +144,19 @@ window.workflowUI=(()=>{
     bind('phase-open',async()=>{await loadInfo();const p=info.phases.at(-1);el('phase-delay1').value=summary?.suggested_delay1??p.delay1;el('phase-delay2').value=summary?.suggested_delay2??p.delay2;el('phase-common1').value=summary?.mean1??0;el('phase-common2').value=summary?.mean2??0;el('phase-error').textContent='';el('phase-dialog').showModal();});
     el('phase-form').addEventListener('submit',event=>{event.preventDefault();action(el('phase-save'),'phase-error',async()=>{await api('/api/phase',{name:el('phase-name').value,delay1:numeric('phase-delay1','phase-error'),delay2:numeric('phase-delay2','phase-error'),common1:numeric('phase-common1','phase-error'),common2:numeric('phase-common2','phase-error')});el('phase-dialog').close();await loadInfo();notice('Введённые задержки сохранены как новый этап. Применение старого слоя выключено.');});});
     bind('grid-refresh',loadGrid,'grid-error');
-    for(const id of ['grid-cell-size','grid-radius','grid-centre-lat','grid-centre-lon'])el(id).addEventListener('input',()=>{areaDirty=true;});
+    for(const id of ['grid-lat-step','grid-lon-step','grid-radius','grid-centre-lat','grid-centre-lon'])el(id).addEventListener('input',()=>{areaDirty=true;});
     bind('grid-area-fit',async()=>{
       const fit=await api('/api/grid/fit',{});
       areaDirty=true;el('grid-centre-lat').value=fit.lat;el('grid-centre-lon').value=fit.lon;el('grid-radius').value=km(fit.radius);
-      notice(`Район подобран по ${fit.points} записям: самая дальняя точка в ${(fit.span/1000).toFixed(1)} км от центра. Проверьте сторону квадрата и сохраните.`);
+      notice(`Район подобран по ${fit.points} записям: самая дальняя точка в ${(fit.span/1000).toFixed(1)} км от центра. Проверьте шаг квадрата и сохраните.`);
     },'grid-error');
     el('grid-area-form').addEventListener('submit',event=>{event.preventDefault();action(el('grid-area-save'),'grid-error',async()=>{
       const metres=(id,name)=>{const v=Number(String(el(id).value).replace(',','.'));if(!Number.isFinite(v)||v<=0)throw new Error(name+': укажите число километров больше нуля.');return Math.round(v*1000);};
-      await api('/api/work/centre',{lat:numeric('grid-centre-lat','grid-error'),lon:numeric('grid-centre-lon','grid-error'),cell:metres('grid-cell-size','Сторона квадрата'),radius:metres('grid-radius','Радиус района')});
+      // A cell is named by whole minutes, so the step is entered in whole minutes.
+      const minutes=(id,name)=>{const v=Number(String(el(id).value).replace(',','.'));if(!Number.isInteger(v)||v<=0)throw new Error(name+': укажите целое число минут больше нуля.');return v/60;};
+      await api('/api/work/centre',{lat:numeric('grid-centre-lat','grid-error'),lon:numeric('grid-centre-lon','grid-error'),lat_step:minutes('grid-lat-step','Квадрат по широте'),lon_step:minutes('grid-lon-step','Квадрат по долготе'),radius:metres('grid-radius','Радиус района')});
       areaDirty=false;await refreshProject();await loadInfo();await navigationUI.workChanged(info.work);await loadGrid();
-      notice(`Район сетки сохранён: квадрат ${el('grid-cell-size').value} км, радиус ${el('grid-radius').value} км.`);});});el('grid-build-form').addEventListener('submit',event=>{event.preventDefault();action(el('grid-build'),'grid-error',async()=>{const r=await api('/api/grid/build',{...filters(),baseline:el('grid-baseline').value,common1:numeric('grid-common1','grid-error'),common2:numeric('grid-common2','grid-error'),threshold:el('grid-threshold').value.trim()});await loadGrid();const f=r.folding,lane=f.lane1||f.lane2?` Норма района ЛП1 / ЛП2: ${format(f.norm1)} / ${format(f.norm2)} мкс; возвращено на дорожку строк: ${f.folded1} / ${f.folded2}.`:'';notice(`Подготовлено квадратов: ${r.cells.length}.${r.outside?' Вне района: '+r.outside+'.':''}${lane}${f.dropped1||f.dropped2?` Отброшено по порогу: ${f.dropped1} / ${f.dropped2}.`:''} Проверьте кандидаты перед применением.`);});});
+      notice(`Район сетки сохранён: квадрат ${el('grid-lat-step').value}′ на ${el('grid-lon-step').value}′, радиус ${el('grid-radius').value} км.`);});});el('grid-build-form').addEventListener('submit',event=>{event.preventDefault();action(el('grid-build'),'grid-error',async()=>{const r=await api('/api/grid/build',{...filters(),baseline:el('grid-baseline').value,common1:numeric('grid-common1','grid-error'),common2:numeric('grid-common2','grid-error'),threshold:el('grid-threshold').value.trim()});await loadGrid();const f=r.folding,lane=f.lane1||f.lane2?` Норма района ЛП1 / ЛП2: ${format(f.norm1)} / ${format(f.norm2)} мкс; возвращено на дорожку строк: ${f.folded1} / ${f.folded2}.`:'';notice(`Подготовлено квадратов: ${r.cells.length}.${r.outside?' Вне района: '+r.outside+'.':''}${lane}${f.dropped1||f.dropped2?` Отброшено по порогу: ${f.dropped1} / ${f.dropped2}.`:''} Проверьте кандидаты перед применением.`);});});
     bind('grid-approve-all',async()=>{const cells=grid.filter(needsApproval).map(c=>c.cell);if(!cells.length)return;await api('/api/grid/approve',{cells,approve:true});await loadGrid();notice(`Утверждено квадратов: ${cells.length}.`);},'grid-error');
     document.querySelectorAll('input[name="grid-mode"]').forEach(input=>input.addEventListener('change',()=>action(null,'grid-error',setGridMode)));el('grid-position-source').addEventListener('change',()=>action(null,'grid-error',setGridMode));
     await window.correctionsMap?.init();
