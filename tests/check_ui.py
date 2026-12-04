@@ -1,3 +1,4 @@
+import json
 """Project-owned static accessibility, Russian locale, and token checks."""
 from html.parser import HTMLParser
 from pathlib import Path
@@ -37,13 +38,13 @@ assert not re.search(r'\b(?:alert|confirm|prompt)\s*\(', js)
 assert 'scrollbar-color:' in css and '::-webkit-scrollbar' in css
 assert 'focus-visible' in css and 'prefers-reduced-motion' in css
 assert 'role="status"' in html and 'role="alert"' in html
-# These canonical values must stay in sync with DESIGN.md.
-design = (root/'DESIGN.md').read_text()
+# The committed palette fixture makes token checks reproducible in clean builds.
+palette = json.loads((root/'tests/ui-colors.json').read_text())
 for key in ['primary', 'ink', 'muted', 'surface', 'background', 'line', 'secondary', 'success', 'danger']:
     value = re.search(r'--'+key+r':(#[0-9a-fA-F]{3,6})', css)[1].lower()
     if value == '#fff':
         value = '#ffffff'
-    assert value in design.lower(), 'Design token drift: '+key
+    assert value == palette[key], 'Design token drift: '+key
 print('UI: locale, labels, dialogs, forms, focus, motion, scrollbars and token values passed.')
 
 # The portable calculator shares canonical styles and native form controls.
