@@ -16,13 +16,13 @@ class WorkflowTests(unittest.TestCase):
         self.temp=TemporaryDirectory();self.root=Path(self.temp.name);self.app=opened(self.root);self.w=self.app.workflow
         self.lat,self.lon=self.app.work['lat'],self.app.work['lon']
     def tearDown(self):self.app.capture.stop();self.temp.cleanup()
-    CELL='5900N02600E'
-    EAST='5900N02700E'
+    CELL='5930N02600E'
+    EAST='5930N02700E'
     def east(self):
         """A position in the cell east of the one the readings fall in."""
         lat,lon=self.w.grid.position(20,20);return lat,lon+self.w.grid.lon_step
     def reading(self,i=0,d1=.4,d2=-.7,point='14'):
-        # Avoid a floating boundary; the measured location is inside cell 5900N02600E.
+        # Avoid a floating boundary; the measured location is inside cell 5930N02600E.
         lat,lon=self.w.grid.position(20,20);a,b=Reference(DEFAULT_MODEL).calculate(lat,lon)
         p=Reference(DEFAULT_MODEL).solve(a-d1,b-d2,lat,lon)
         return {'utc':f'2026-11-10T12:00:{i:02d}+00:00','source_time':f'12:00:{i:02d}','gnss_lat':lat,'gnss_lon':lon,'ref1':a,'ref2':b,'lp1':a-d1,'lp2':b-d2,'delta1':d1,'delta2':d2,'rns_lat':p['lat'],'rns_lon':p['lon'],'north':p['north'],'east':p['east'],'distance':p['distance'],'demo':False}
@@ -428,13 +428,13 @@ class WorkflowTests(unittest.TestCase):
         # The point of naming a cell after its own corner: a printed correction stays
         # valid when the district is moved or widened later.
         before=self.w.grid.key(57.3,20.8)
-        self.assertEqual(before,'5700N02000E')
+        self.assertEqual(before,'5730N02000E')
         work=self.app.works.set_centre(self.app.work['id'],{'lat':54.,'lon':24.,'radius':900000})
         self.assertEqual(Grid(work).key(57.3,20.8),before)
         # A different step renames cells, which is why it opens a new layer.
         work=self.app.works.set_centre(self.app.work['id'],{'lat':54.,'lon':24.,'radius':900000,'lat_step':1,'lon_step':2})
-        self.assertEqual(Grid(work).key(57.3,20.8),'5700N02000E')
-        self.assertEqual(Grid(work).key(57.8,21.8),'5700N02000E')
+        self.assertEqual(Grid(work).key(57.3,20.8),'5800N02000E')
+        self.assertEqual(Grid(work).key(57.8,21.8),'5800N02000E')
 
     def test_a_district_still_bounds_what_the_scenario_accepts(self):
         from geographiclib.geodesic import Geodesic
@@ -554,10 +554,11 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(Grid.corner('5730N02000E'),(57.5,20.))
         for bad in ('0:0','5730X02000E','5730N02000',''):
             with self.assertRaises(ValueError):Grid.corner(bad)
-        # The corners of a cell are whole degrees and minutes, in the order
-        # south-west, south-east, north-east, north-west.
-        self.assertEqual(self.w.grid.polygon('5730N02000E'),[[57.5,20.],[57.5,21.],[58.,21.],[58.,20.]])
-        self.assertEqual(self.w.grid.centre('5730N02000E'),[57.75,20.5])
+        # A cell is named after its north-west corner, so 5730N02000E runs south from
+        # 57 degrees 30 minutes. Its corners are listed south-west, south-east,
+        # north-east, north-west.
+        self.assertEqual(self.w.grid.polygon('5730N02000E'),[[57.,20.],[57.,21.],[57.5,21.],[57.5,20.]])
+        self.assertEqual(self.w.grid.centre('5730N02000E'),[57.25,20.5])
         with self.assertRaises(ValueError):self.w.grid.key(0,0)
 
     def test_dr_seed_disambiguates_between_two_approved_cells(self):

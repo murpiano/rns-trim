@@ -210,10 +210,11 @@ class Grid:
     The grid of corrections is meant to end up on paper: at sea there is a
     receiver showing latitude and longitude and a printed table, and nothing
     else. So a cell is bounded by whole degrees and minutes and is named after
-    its south-west corner — 5730N02000E reads straight off the receiver as
+    its north-west corner — 5730N02000E reads straight off the receiver as
     57°30'N 20°00'E — instead of being counted in metres from the centre of a
-    district. That also means a cell keeps its name when the district moves or
-    grows: corrections already printed stay valid.
+    district. North-west because that is where reading a printed table starts:
+    top to bottom, left to right. That also means a cell keeps its name when the
+    district moves or grows: corrections already printed stay valid.
 
     The district is only a sanity bound now. It says which positions this
     scenario will accept at all; it no longer takes part in naming a cell.
@@ -234,7 +235,7 @@ class Grid:
         r=SK42_GEODESIC.Direct(self.work['lat'],self.work['lon'],math.degrees(math.atan2(x,y)),math.hypot(x,y));return [r['lat2'],r['lon2']]
     @staticmethod
     def label(lat,lon):
-        """The name of a cell: its south-west corner, degrees and minutes."""
+        """The name of a cell: its north-west corner, degrees and minutes."""
         parts=[]
         for value,width,signs in ((lat,2,'NS'),(lon,3,'EW')):
             minutes=round(abs(value)*60)
@@ -242,7 +243,7 @@ class Grid:
         return ''.join(parts)
     @staticmethod
     def corner(key):
-        """The south-west corner a cell name stands for."""
+        """The north-west corner a cell name stands for."""
         try:
             lat=int(key[0:2])+int(key[2:4])/60
             lon=int(key[5:8])+int(key[8:10])/60
@@ -254,21 +255,23 @@ class Grid:
     def key(self, lat, lon):
         self.xy(lat,lon)
         i,j=self.indices(lat,lon)
-        return self.label(i*self.lat_step,j*self.lon_step)
+        # The cell holding this position runs from i to i+1 steps of latitude, and it
+        # is named after its northern edge.
+        return self.label((i+1)*self.lat_step,j*self.lon_step)
     def polygon(self,key):
-        lat,lon=self.corner(key);top,right=lat+self.lat_step,lon+self.lon_step
-        return [[lat,lon],[lat,right],[top,right],[top,lon]]
+        top,left=self.corner(key);lat,right=top-self.lat_step,left+self.lon_step
+        return [[lat,left],[lat,right],[top,right],[top,left]]
     def centre(self,key):
-        lat,lon=self.corner(key);return [lat+self.lat_step/2,lon+self.lon_step/2]
+        top,left=self.corner(key);return [top-self.lat_step/2,left+self.lon_step/2]
     def span(self,key):
         """The longer side of a cell in metres, for distance thresholds."""
-        lat,lon=self.corner(key)
-        return max(SK42_GEODESIC.Inverse(lat,lon,lat+self.lat_step,lon)['s12'],
-                   SK42_GEODESIC.Inverse(lat,lon,lat,lon+self.lon_step)['s12'])
+        top,left=self.corner(key)
+        return max(SK42_GEODESIC.Inverse(top,left,top-self.lat_step,left)['s12'],
+                   SK42_GEODESIC.Inverse(top,left,top,left+self.lon_step)['s12'])
     def window(self,lat,lon,half):
         """Cell names around a position, half cells out in each direction."""
         i,j=self.indices(lat,lon)
-        return [self.label((i+di)*self.lat_step,(j+dj)*self.lon_step)
+        return [self.label((i+1+di)*self.lat_step,(j+dj)*self.lon_step)
                 for di in range(-half,half+1) for dj in range(-half,half+1)]
 
 

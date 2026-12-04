@@ -83,7 +83,7 @@ class CoordinateTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             app=opened(Path(tmp));old=dict(app.work);phase=app.workflow.phase()['id']
             app.api('/api/work/centre',{'lat':54.5,'lon':20.})
-            self.assertEqual(app.work['crs'],CRS);self.assertEqual(app.workflow.grid.key(54.5,20.),'5430N02000E')
+            self.assertEqual(app.work['crs'],CRS);self.assertEqual(app.workflow.grid.key(54.5,20.),'5500N02000E')
             self.assertEqual(app.work['centre_history'][0]['lat'],old['lat'])
             self.assertEqual(app.work['centre_history'][0]['last_phase'],phase)
             self.assertEqual(app.workflow.phase()['id'],phase+1)
