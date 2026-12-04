@@ -52,7 +52,7 @@ def write(name, delay1, delay2, cells):
             row([f'{DELAY_HEADER} ЛП1, мкс', number(delay1), f'{DELAY_HEADER} ЛП2, мкс', number(delay2)]),
             row([CELL_HEADER, 'ЛП1, мкс', 'ЛП2, мкс', 'Пар'])]
     for item in cells:
-        body.append(row([item['cell'], number(item['lp1']), number(item['lp2']), int(item.get('count') or 0)]))
+        body.append(row([item['cell'], number(item['lp1']) if item.get('lp1') is not None else '', number(item['lp2']) if item.get('lp2') is not None else '', int(item.get('count') or 0)]))
     return ('<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?>'
             '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"'
             ' xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">'
@@ -85,7 +85,7 @@ def read(data, corner):
         if not values or not values[0]:
             continue
         key = values[0]
-        if len(values) < 3 or values[1] == '' or values[2] == '':
+        if len(values) < 3 or (values[1] == '' and values[2] == ''):
             raise ValueError(f'Строка {line}: у квадрата {key} нет обеих поправок.')
         try:
             corner(key)
@@ -95,7 +95,7 @@ def read(data, corner):
             raise ValueError(f'Строка {line}: квадрат {key} встречается дважды.')
         seen.add(key)
         try:
-            lp1, lp2 = number(values[1]), number(values[2])
+            lp1, lp2 = (number(v) if v else None for v in values[1:3])
         except ValueError:
             raise ValueError(f'Строка {line}: поправки квадрата {key} не числа.')
         count = 0

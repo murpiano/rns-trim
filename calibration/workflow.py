@@ -872,6 +872,10 @@ class Workflow:
                        'folded1':folded[0],'folded2':folded[1],
                        'dropped1':dropped[0],'dropped2':dropped[1]}
     def build(self,data,model):
+        with self.db() as db:
+            saved=db.execute('SELECT body FROM work_options WHERE key=?',('grid_source_policy',)).fetchone()
+        if saved and json.loads(saved[0]).get('mode')=='accepted-manifest':
+            raise ValueError('Для этого сценария сетка строится по утверждённому реестру приборов. Загрузите файл, рассчитанный по этому реестру.')
         rows,folding=self.grid_rows(data,model)
         if not rows:raise ValueError('Выберите измерения с эталонными и принятыми ЛП.')
         if len({(r['phase'],r['model_version'],r['demo'],r.get('crs','legacy-unknown')) for r in rows})!=1:raise ValueError('Для слоя выберите один этап, модель и тип данных.')
@@ -928,7 +932,7 @@ class Workflow:
                 # A square measured here applies only to the model and the kind of data it
                 # came from. A square read from a correction file carries neither: the file
                 # is a decision taken ashore, and it applies as it stands.
-                if approval and (approval.get('source')=='table' or
+                if approval and all(approval.get(k) is not None for k in ('lp1','lp2')) and (approval.get('source')=='table' or
                                  (approval['model_version']==cache_key[1] and approval['demo']==cache_key[2])):
                     centre=self.grid.centre(cell['cell'])
                     compiled.append((cell,centre,ref.calculate(*centre)))

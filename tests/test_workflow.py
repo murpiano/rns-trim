@@ -389,6 +389,27 @@ class WorkflowTests(unittest.TestCase):
         # A square of another lattice is refused by name: it would overlap the real ones.
         off=content.replace(built['cell'],'5915N02600E')
         with self.assertRaises(ValueError):grid_table.read(off.encode(),self.w.grid.check)
+    def test_partial_correction_table_preserves_unknown_and_cannot_solve_position(self):
+        import base64
+        from calibration import grid_table
+        content=grid_table.write('Partial',5.5,9.8,[{'cell':self.CELL,'lp1':.4,'lp2':None,'count':4},{'cell':self.EAST,'lp1':None,'lp2':-.7,'count':3}])
+        parsed=grid_table.read(content.encode(),self.w.grid.check)
+        self.assertIsNone(parsed['cells'][0]['lp2'])
+        self.assertEqual(parsed['cells'][0]['lp1'],.4)
+        self.assertIsNone(parsed['cells'][1]['lp1'])
+        self.assertEqual(parsed['cells'][1]['lp2'],-.7)
+        self.app.api('/api/grid/import',{'content':base64.b64encode(content.encode()).decode(),'file':'partial.xls'})
+        self.w.options({'apply':True,'position_source':'gnss'})
+        self.assertNotEqual(self.w.correct(self.reading(),DEFAULT_MODEL)['correction_status'],'Применена')
+        empty=content.replace('>0.4<','><')
+        with self.assertRaises(ValueError):grid_table.read(empty.encode(),self.w.grid.check)
+    def test_accepted_manifest_prevents_raw_rebuild_from_bypassing_selection(self):
+        self.record([(.4,-.7)])
+        with self.w.db() as db:
+            db.execute('INSERT INTO work_options VALUES(?,?)',('grid_source_policy',json.dumps({'mode':'accepted-manifest','version':'paired-moments-v1'})))
+        with self.assertRaisesRegex(ValueError,'утверждённому реестру'):
+            self.app.api('/api/grid/build',{})
+        self.assertEqual(self.w.measured(),[])
     def test_rebuilding_does_not_silently_replace_approval(self):
         self.record([(.4,-.7)]);cell=self.w.build({},DEFAULT_MODEL)['cells'][0];self.w.approve({'cells':[cell['cell']]})
         original=copy.deepcopy(self.w.cells()[0]['approved'])
