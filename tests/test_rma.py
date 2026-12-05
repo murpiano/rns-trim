@@ -20,6 +20,19 @@ class RmaTests(unittest.TestCase):
         self.c.config={'model':copy.deepcopy(DEFAULT_MODEL),'mapping':{},'tolerance':2}
         self.c.state|={'running':True,'gnss':{},'rns':{},'ports':{'gnss':'COM5','rns':'COM2'}}
     def tearDown(self):self.app.capture.stop();self.temp.cleanup()
+    def test_rnp_history_is_independent_of_gnss_and_receiver_solution(self):
+        self.c.config['model']['rns2_datum']='sk42'
+        self.c.consume('rns',sentence(BODY))
+        self.c.consume('rns2',sentence(BODY))
+        snap=self.c.snapshot()
+        for role in ('rns','rns2'):
+            self.assertEqual(len(snap['rnp_positions'][role]),1)
+            self.assertEqual(snap['rnp_positions'][role][0]['lp1'],689.1)
+            self.assertEqual(snap['rnp_positions'][role][0]['lp2'],2655.5)
+        self.assertIsNone(self.c.latest)
+        self.c.consume('rns',sentence(BODY.replace('RMA,A,','RMA,V,')))
+        self.assertEqual(len(self.c.snapshot()['rnp_positions']['rns']),1)
+
     def test_second_receiver_track_preserves_reported_position_and_lp(self):
         self.c.config['rns2']={'port':'COM3'}
         self.c.config['model']['rns2_datum']='sk42'

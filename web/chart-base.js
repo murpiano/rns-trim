@@ -1,7 +1,19 @@
+// Native page zoom scales all maps, dialogs and embedded calculators together.
+(()=>{const owner=window.parent||window;if(!/[?&]desktop=1(?:&|$)/.test(owner.location?.search||''))return;
+const zoom=direction=>owner.open('rns-window:zoom-'+direction);
+if(owner.physicalControlDown===undefined)owner.physicalControlDown=false;
+window.addEventListener?.('blur',()=>{owner.physicalControlDown=false;});
+document.addEventListener('keyup',e=>{if(e.key==='Control'||/^Control/.test(e.code))owner.physicalControlDown=false;},true);
+document.addEventListener('wheel',e=>{if(!e.ctrlKey||!e.deltaY)return;e.preventDefault();e.stopImmediatePropagation();if(owner.physicalControlDown){zoom(e.deltaY<0?'in':'out');return;}const map=e.target.closest?.('.leaflet-container')?.offlineChartMap;if(map){const amount=Math.max(-.5,Math.min(.5,-e.deltaY*.01));map.setZoomAround(map.mouseEventToContainerPoint(e),map.getZoom()+amount,{animate:false});}},{capture:true,passive:false});
+document.addEventListener('keydown',e=>{if(e.key==='Control'||/^Control/.test(e.code))owner.physicalControlDown=true;if(owner.appShortcuts?.capturing?.()||!e.ctrlKey||e.altKey||e.metaKey||e.target.closest?.('input,textarea,select,[contenteditable=true]'))return;const direction=['Equal','NumpadAdd'].includes(e.code)?'in':['Minus','NumpadSubtract'].includes(e.code)?'out':e.code==='Digit0'?'reset':null;if(!direction)return;e.preventDefault();e.stopImmediatePropagation();zoom(direction);},true);
+})();
 /* Canonical offline chart appearance; each caller supplies data in its display datum. */
 'use strict';
 window.OfflineChart=(()=>{
  const LIMIT=85.0511287798066;
+ function receiverPane(map){if(!map.getPane('receiverPositions'))map.createPane('receiverPositions');map.getPane('receiverPositions').style.zIndex=675;return 'receiverPositions';}
+ function shipIcon(heading,extra=''){const known=Number.isFinite(heading);return L.divIcon({className:'',html:`<svg viewBox="0 0 24 34" class="ship-symbol ${extra}" style="transform:rotate(${known?heading:0}deg)" aria-hidden="true">${known?'<path d="M12 2L22 29 12 24 2 29Z"/>':'<circle cx="12" cy="17" r="8"/>'}</svg>`,iconSize:[36,51],iconAnchor:[18,25]});}
+ function cursorSettings(node){if(!node)return;node.tabIndex=0;node.setAttribute('role','button');node.setAttribute('aria-label','Настройки отображения координат');node.style.cursor='pointer';const open=()=>{const owner=window.parent!==window?window.parent:window;owner.openDisplaySettings?.();};node.addEventListener('click',e=>{e.stopPropagation();open();});node.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open();}});L.DomEvent.disableClickPropagation(node);}
  function create(map,{world,copies=[-360,0,360]}){
   const css=getComputedStyle(map.getContainer()),color=name=>css.getPropertyValue('--chart-'+name).trim();
   const group=L.layerGroup();
@@ -14,15 +26,8 @@ window.OfflineChart=(()=>{
  function smoothZoom(map){
   map.options.zoomSnap=.1;map.options.zoomDelta=.5;map.options.wheelPxPerZoomLevel=120;
   map.scrollWheelZoom.enable();
-  const container=map.getContainer();
-  const fineWheel=event=>{
-   if(!event.ctrlKey||!event.deltaY)return;
-   event.preventDefault();event.stopPropagation();
-   const next=Math.round((map.getZoom()+(event.deltaY<0?.1:-.1))*10)/10;
-   map.setZoomAround(map.mouseEventToContainerPoint(event),next,{animate:false});
-  };
-  container.addEventListener('wheel',fineWheel,{capture:true,passive:false});
-  return {cancel(){container.removeEventListener('wheel',fineWheel,true);}};
+  const container=map.getContainer();container.offlineChartMap=map;
+  return {cancel(){}};
  }
  function viewport(data){
   const polygons=[];
@@ -166,8 +171,9 @@ window.OfflineChart=(()=>{
   base(map,{world:window.GeoFactorWorldCoast,detail:window.GeoFactorCoast,transform:G.mapToSk42,files:location.protocol!=='file:'});
   scale(map,(a,b)=>G.geod.Inverse(a.lat,a.lng,b.lat,b.lng).s12);
   const cursor=document.getElementById('map-cursor'),text=value=>{const n=Math.round(Math.abs(value)*6e6)/1e5,d=Math.floor(n/60);return (value<0?'-':'')+d+'° '+(n-d*60).toFixed(5).padStart(8,'0')+'′';};
-  map.on('mousemove',event=>{const p=event.latlng.wrap();cursor.textContent='Курсор СК-42 · '+text(p.lat)+' '+text(p.lng);});
-  map.on('mouseout',()=>{cursor.textContent='Курсор —';});
+  cursorSettings(cursor);
+  map.on('mousemove',event=>{const p=event.latlng.wrap();if(window.parent!==window&&window.parent.navigationUI){window.parent.navigationUI.showSk42Cursor({lat:p.lat,lon:p.lng},cursor);return;}cursor.textContent='Курсор СК-42 · '+text(p.lat)+' '+text(p.lng);});
+  map.on('mouseout',()=>{cursor.dataset.cursorRevision=String((Number(cursor.dataset.cursorRevision)||0)+1);cursor.textContent='Курсор —';});
   return map;
  }
  function trackLabelPlacement(map,points){
@@ -212,5 +218,5 @@ window.OfflineChart=(()=>{
   });
   line.on('mouseout remove',()=>{pointer=null;if(frame){cancelAnimationFrame(frame);frame=0;}});
  }
- return {create,smoothZoom,viewport,source,base,scale,sk42Map,bindTrackTime,bindPointInfo,trackLabelPlacement,drawTrackLabel,limits:[[-LIMIT,-180],[LIMIT,180]]};
+ return {receiverPane,shipIcon,cursorSettings,create,smoothZoom,viewport,source,base,scale,sk42Map,bindTrackTime,bindPointInfo,trackLabelPlacement,drawTrackLabel,limits:[[-LIMIT,-180],[LIMIT,180]]};
 })();

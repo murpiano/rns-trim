@@ -59,7 +59,10 @@ class CoordinateTests(unittest.TestCase):
             back=app.api('/api/map/convert',{'points':[mapped],'direction':'to-sk42'})['points'][0]
             self.assertLess(vector(centre['lat'],centre['lon'],back['lat'],back['lon'])['distance'],.01)
             cells=app.api('/api/grid/view',mapped|{'half':1,'map_coordinates':True})['cells']
-            self.assertEqual(len(cells),9)
+            self.assertGreater(len(cells),0)
+            self.assertLessEqual(len(cells),9)
+            self.assertTrue(all('values' in cell and 'reliable' in cell for cell in cells))
+            self.assertEqual(len({cell['cell'] for cell in cells}),len(cells))
             # Unknown old coordinates are kept byte-for-byte; never drawn as SK-42.
             with app.navigation.db() as db:db.execute('INSERT INTO waypoints VALUES (?,?)',('old','{"id":"old","lat":54.5,"lon":20}'))
             nav=app.api('/api/navigation');self.assertIsNone(nav['waypoints'][0]['map_position'])

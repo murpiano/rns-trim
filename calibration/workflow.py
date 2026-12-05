@@ -17,10 +17,9 @@ import uuid
 from geographiclib.geodesic import Geodesic
 from . import scenarios
 from . import grid_table
-from .geometry import Reference, number
+from .geometry import Reference, number, SK42_GEODESIC
 from .coordinates import Coordinates
 
-SK42_GEODESIC = Geodesic(6378245, 1/298.3)
 
 INTERVALS = (1, 3, 5, 10, 30, 60, 180, 300, 600)
 COLUMNS = ('crs','datum_operation','gnss_raw_lat','gnss_raw_lon','gnss_input_datum','receiver_raw_lat','receiver_raw_lon','rns_input_datum','utc','segment','point','phase','demo','gnss_lat','gnss_lon','rns_lat','rns_lon','ref1','ref2','lp1','lp2','delta1','delta2','rns2_lat','rns2_lon','rns2_raw_lat','rns2_raw_lon','rns2_input_datum','rns2_lp1','rns2_lp2','rns2_delta1','rns2_delta2','rns2_north','rns2_east','rns2_bearing','rns2_distance','rns2_quality','north','east','bearing','distance','cog','sog','cell','correction1','correction2','corrected_lp1','corrected_lp2','corrected_lat','corrected_lon','corrected_north','corrected_east','corrected_bearing','corrected_distance','correction_status','grid_version','model_version','source_time','receiver_lat','receiver_lon','position_seed','time_source','receiver_cog','receiver_sog')
@@ -715,7 +714,75 @@ class Workflow:
         the layer shows while no file is chosen.
         """
         table=self.table()
-        return self.table_cells(table) if table is not None else self.measured()
+        cells=self.table_cells(table) if table is not None else self.measured()
+        layer='table:'+table['id'] if table else 'phase:'+str(self.phase()['id'])
+        with self.db() as db:
+            row=db.execute('SELECT body FROM work_options WHERE key=?',('grid_edits:'+layer,)).fetchone()
+        edits=json.loads(row[0]) if row else {}
+        by_key={cell['cell']:cell for cell in cells}
+        for key,edit in edits.items():
+            base=by_key.get(key,{})
+            value={**edit['values'],'source':'table' if table else 'manual','table':table['id'] if table else None,'version':edit['revision'],'approved_at':edit['updated'],'model_version':self.phase()['model_version'],'demo':False}
+            by_key[key]=base|{'cell':key,'polygon':self.grid.polygon(key),'approved':value if edit['reliable'] else None,'proposal':value,'provenance':edit['provenance'],'revision':edit['revision']}
+        return sorted(by_key.values(),key=lambda cell:cell['cell'])
+    def edit_layer(self):
+        table=self.table()
+        return 'table:'+table['id'] if table else 'phase:'+str(self.phase()['id'])
+
+    def cell_preview(self,key,cells=None,layer=None):
+        from .grid_editor import estimate
+        import hashlib
+        self.grid.check(key)
+        cells=self.cells() if cells is None else cells
+        layer=layer or self.edit_layer()
+        source=next((cell for cell in cells if cell['cell']==key),{})
+        stored=source.get('approved') or source.get('proposal') or {}
+        values={field:stored.get(field) for field in ('lp1','lp2')}
+        origins=dict(source.get('provenance',{}))
+        if any(value is None for value in values.values()):
+            guessed,provenance=estimate(self.grid,cells,key)
+            for field in values:
+                if values[field] is None:values[field]=guessed[field];origins[field]=provenance[field]
+        for field in values:
+            if field not in origins:
+                origins[field]={'method':'table' if stored.get('source')=='table' else 'measured',
+                                'text':('Исходный выбранный файл поправок' if stored.get('source')=='table' else 'Обработанные измерения сценария')+f"; квадрат {key}; наблюдений {stored.get('count',0)}.",
+                                'sources':[{'cell':key,'value':values[field]}]}
+        reliable=bool(source.get('approved') and all(source['approved'].get(field) is not None for field in values))
+        revision=hashlib.sha256(dumps([layer,source,values,origins]).encode()).hexdigest()
+        return {'cell':key,'layer':layer,'revision':revision,'values':values,'reliable':reliable,
+                'provenance':origins,'bounds_sk42':self.grid.polygon(key),'approved':source.get('approved')}
+
+    def cell_save(self,data):
+        if self.grid_capture:raise ValueError('Остановите расчёт квадратов перед ручным редактированием.')
+        key=str(data.get('cell',''))
+        self.grid.check(key)
+        if SK42_GEODESIC.Inverse(self.work['lat'],self.work['lon'],*self.grid.centre(key))['s12']>self.grid.radius+self.grid.span(key)/2:raise ValueError('Квадрат вне района сценария.')
+        values={field:None if data.get(field) in (None,'') else number(data[field]) for field in ('lp1','lp2')}
+        if any(value is not None and not math.isfinite(value) for value in values.values()):raise ValueError('Поправки должны быть конечными числами.')
+        reliable=data.get('reliable')
+        if not isinstance(reliable,bool):raise ValueError('Укажите достоверность поправок.')
+        if reliable and any(value is None for value in values.values()):raise ValueError('Для достоверного квадрата нужны обе поправки.')
+        with self.lock:
+            preview=self.cell_preview(key)
+            if data.get('layer')!=preview['layer'] or data.get('revision')!=preview['revision']:
+                raise ValueError('Квадрат или выбранный файл изменился. Откройте квадрат заново.')
+            origins={}
+            for field,value in values.items():
+                original=preview['provenance'][field]
+                origins[field]=original if value==preview['values'][field] else {'method':'manual','text':'Поправка введена оператором вручную.','previous':original,'sources':[]}
+                if reliable:origins[field]=origins[field]|{'confirmation':'Достоверность подтверждена оператором.'}
+            with self.db() as db:
+                option='grid_edits:'+preview['layer']
+                row=db.execute('SELECT body FROM work_options WHERE key=?',(option,)).fetchone()
+                edits=json.loads(row[0]) if row else {}
+                history=edits.get(key,{}).get('history',[])
+                history.append({'values':values,'reliable':reliable,'updated':now(),'provenance':origins})
+                edits[key]={'values':values,'reliable':reliable,'updated':now(),'provenance':origins,'revision':uuid.uuid4().hex,'history':history}
+                db.execute('INSERT INTO work_options VALUES(?,?) ON CONFLICT(key) DO UPDATE SET body=excluded.body',(option,dumps(edits)))
+            self.approval_cache.clear()
+        return self.cell_preview(key)
+
     def measured(self):
         """The squares measured in this scenario, whatever file is chosen."""
         with self.db() as db:return [json.loads(r[0]) for r in db.execute('SELECT body FROM grid_cells WHERE phase=? ORDER BY cell',(self.phase()['id'],))]
@@ -726,12 +793,14 @@ class Workflow:
         taken, so its squares are approved by definition and are marked as
         coming from a file, which is what lets them apply to any model.
         """
-        return [{'cell':row['cell'],'phase':self.phase()['id'],'proposal':None,
-                 'polygon':self.grid.polygon(row['cell']),
-                 'approved':{'lp1':row['lp1'],'lp2':row['lp2'],'count':row.get('count') or 0,
-                             'source':'table','table':table['id'],'version':table['id'],
-                             'approved_at':table['imported'],'model_version':None,'demo':None}}
-                for row in table['cells']]
+        result=[]
+        for row in table['cells']:
+            value={'lp1':row['lp1'],'lp2':row['lp2'],'count':row.get('count') or 0,
+                   'source':'table','table':table['id'],'version':table['id'],
+                   'approved_at':table['imported'],'model_version':None,'demo':None}
+            result.append({'cell':row['cell'],'phase':self.phase()['id'],'polygon':self.grid.polygon(row['cell']),
+                           'approved':value if row.get('reliable',True) else None,'proposal':value})
+        return result
     def tables(self,active=None):
         """Every correction file held in this scenario, and which one is chosen.
 
@@ -781,7 +850,7 @@ class Workflow:
             db.execute('DELETE FROM grid_tables WHERE id=?',(str(data.get('id','')),))
         chosen=self.tables()['active']
         return self.tables(active='' if chosen and chosen==str(data.get('id','')) else None)
-    def table_export(self,name=None,delays=None):
+    def table_export(self,name=None,delays=None,effective=False):
         """The squares of this scenario as a correction file.
 
         This is the other end of the import: the squares measured here, written
@@ -793,19 +862,20 @@ class Workflow:
         written, which is right only while nothing was removed at a station.
         """
         phase=self.phase()
-        delays=[number(value) for value in delays] if delays else [phase['delay1'],phase['delay2']]
+        table=self.table() if effective else None
+        delays=[number(value) for value in delays] if delays else [table['delay1'],table['delay2']] if table else [phase['delay1'],phase['delay2']]
         if any(abs(value-tenths(value))>1e-9 for value in delays):
             raise ValueError('Задержки станций — целые десятые микросекунды: станция мельче не принимает.')
         rows=[]
-        for cell in self.measured():
+        for cell in (self.cells() if effective else self.measured()):
             # The file itself is the decision now: it is written ashore, read, and chosen
             # by hand. So a square goes out with the value it has, approved or merely
             # computed; what is still being measured this minute does not go out at all.
             value=cell.get('approved') or cell.get('proposal')
             if not value or value.get('pending'):continue
-            rows.append({'cell':cell['cell'],'lp1':value['lp1'],'lp2':value['lp2'],'count':value.get('count')})
+            rows.append({'cell':cell['cell'],'lp1':value['lp1'],'lp2':value['lp2'],'count':value.get('count'),'reliable':bool(cell.get('approved')) if effective else True})
         if not rows:raise ValueError('Нет рассчитанных квадратов для выгрузки.')
-        title=name or f"{self.work.get('name') or 'Поправки'} — {phase['name']}"
+        title=name or (table['name'] if table else None) or f"{self.work.get('name') or 'Поправки'} — {phase['name']}"
         return title,grid_table.write(title,delays[0],delays[1],rows)
     def grid_rows(self,data,model):
         """Measurements ready for the grid: one combined residual per reading.
@@ -872,6 +942,10 @@ class Workflow:
                        'folded1':folded[0],'folded2':folded[1],
                        'dropped1':dropped[0],'dropped2':dropped[1]}
     def build(self,data,model):
+        with self.db() as db:
+            saved=db.execute('SELECT body FROM work_options WHERE key=?',('grid_source_policy',)).fetchone()
+        if saved and json.loads(saved[0]).get('mode')=='accepted-manifest':
+            raise ValueError('Для этого сценария сетка строится по утверждённому реестру приборов. Загрузите файл, рассчитанный по этому реестру.')
         rows,folding=self.grid_rows(data,model)
         if not rows:raise ValueError('Выберите измерения с эталонными и принятыми ЛП.')
         if len({(r['phase'],r['model_version'],r['demo'],r.get('crs','legacy-unknown')) for r in rows})!=1:raise ValueError('Для слоя выберите один этап, модель и тип данных.')
@@ -919,6 +993,9 @@ class Workflow:
     def _correct(self,row,model):
         result={'correction_status':'Выключено','correction1':None,'correction2':None,'grid_version':None,'cell':None}
         if not self.settings['apply'] or row.get('lp1') is None:return result
+        table=self.table()
+        if table and any(abs(number(table['delay'+str(i)])-number(model['delay'+str(i)]))>1e-8 for i in (1,2)):
+            return result|{'correction_status':'Задержки выбранного файла не совпадают с текущей РНС'}
         cache_key=(self.phase()['id'],fingerprint(model),bool(row.get('demo')))
         ref=Reference(model);matches=[]
         if cache_key not in self.approval_cache:
@@ -928,7 +1005,7 @@ class Workflow:
                 # A square measured here applies only to the model and the kind of data it
                 # came from. A square read from a correction file carries neither: the file
                 # is a decision taken ashore, and it applies as it stands.
-                if approval and (approval.get('source')=='table' or
+                if approval and all(approval.get(k) is not None for k in ('lp1','lp2')) and (approval.get('source')=='table' or
                                  (approval['model_version']==cache_key[1] and approval['demo']==cache_key[2])):
                     centre=self.grid.centre(cell['cell'])
                     compiled.append((cell,centre,ref.calculate(*centre)))

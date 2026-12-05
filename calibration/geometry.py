@@ -2,6 +2,8 @@
 from geographiclib.geodesic import Geodesic
 import math
 
+SK42_GEODESIC = Geodesic(6378245, 1/298.3)
+
 # Synthetic demonstration geometry; configure an actual system before use.
 DEFAULT_MODEL = {
     'crs':'EPSG:4284', 'gnss_datum':'wgs84', 'rns_datum':'sk42',

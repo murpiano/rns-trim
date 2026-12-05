@@ -10,7 +10,7 @@ import sys
 import time
 import uuid
 
-DEFAULT_DISPLAY = {role: {'visible': True, 'color': color, 'width': 5, 'line': 'solid', 'layer':'base'} for role, color in [('gnss', '#125c78'), ('rns', '#b35729'), ('rns2', '#43fa00')]}
+DEFAULT_DISPLAY = {role: {'visible': True, 'color': color, 'width': 5, 'line': 'solid', 'layer':'base'} for role, color in [('gnss', '#125c78'), ('rns', '#b35729'), ('rns2', '#ffffff')]}
 RECORDING_INTERVALS = (1, 3, 5, 10, 30, 60, 180, 300, 600)
 
 

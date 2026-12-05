@@ -4,6 +4,8 @@
 /artifacts/
 /analysis/
 /dist/desktop-win/
+/dist/*.exe
+/dist/*.zip
 /.venv/
 /.playwright-mcp/
 /.pytest_cache/

@@ -1,0 +1,5 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+function chart(){const context={window:{},L:{divIcon:options=>options}};vm.runInNewContext(fs.readFileSync('web/chart-base.js','utf8'),context);return context.window.OfflineChart;}
+test('missing or invalid heading uses a circle; true north still uses the ship',()=>{const c=chart();for(const course of [null,undefined,NaN]){const icon=c.shipIcon(course,'ship-rns');assert.match(icon.html,/<circle/);assert.match(icon.html,/ship-rns/);assert.doesNotMatch(icon.html,/<path/);}for(const course of [0,90,359.9]){const icon=c.shipIcon(course);assert.match(icon.html,/<path/);assert.match(icon.html,new RegExp('rotate\\('+course+'deg\\)'));assert.doesNotMatch(icon.html,/<circle/);}});
+test('receiver positions have a dedicated pane above tracks and ordinary markers',()=>{const c=chart(),panes={},map={getPane:key=>panes[key],createPane:key=>panes[key]={style:{}}};assert.equal(c.receiverPane(map),'receiverPositions');assert.equal(panes.receiverPositions.style.zIndex,675);c.receiverPane(map);assert.equal(Object.keys(panes).length,1);});

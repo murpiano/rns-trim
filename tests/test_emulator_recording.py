@@ -12,6 +12,7 @@ class EmulatorRecordingTest(unittest.TestCase):
         with TemporaryDirectory() as folder:
             app = Application(Path(folder))
             app.open_work(app.works.create({'name': 'Тест'})['id'])
+            app.api('/api/rns-systems/save', {'model':app.model()})
             try:
                 app.api('/api/emulator/prepare', {'route': [{'lat': 60, 'lon': 27}], 'gnss_sigma': 0, 'rns_quantum': 0})
                 with patch.object(app, 'start_track_emulator', side_effect=ValueError('Ошибка эмулятора')):
@@ -25,6 +26,7 @@ class EmulatorRecordingTest(unittest.TestCase):
         with TemporaryDirectory() as folder:
             app = Application(Path(folder))
             app.open_work(app.works.create({'name': 'Тест'})['id'])
+            app.api('/api/rns-systems/save', {'model':app.model()})
             try:
                 app.api('/api/emulator/prepare', {'route': [{'lat': 60, 'lon': 27}, {'lat': 60.5, 'lon': 27}], 'speed_knots': 10, 'time_scale': 20, 'gnss_sigma': 0, 'rns_quantum': 0})
                 started = app.api('/api/logger/start', {'name': 'Трек', 'interval': 1, 'auto_emulator': True})

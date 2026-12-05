@@ -13,7 +13,7 @@ from urllib.parse import quote, urlsplit, parse_qs
 import uuid
 import webbrowser
 from .core import Sample, parse_report, analyze, route
-from .geometry import DEFAULT_MODEL, validate_model
+from .geometry import SK42_GEODESIC, DEFAULT_MODEL, validate_model
 from .live import Capture
 from .coordinates import Coordinates, CRS
 from . import scenarios, processing
@@ -161,6 +161,13 @@ class Application:
             if row:return json.loads(row[0]).get('id')
             return 'current' if db.execute("SELECT 1 FROM rns_systems WHERE id='current'").fetchone() else None
 
+    def require_rns(self):
+        key = self.active_rns_id()
+        with self.db() as db:
+            exists = key and db.execute('SELECT 1 FROM rns_systems WHERE id=?', (key,)).fetchone()
+        if not exists:
+            raise ValueError('Выберите текущую РНС в Настройках → РНС.')
+
     def activate_rns(self, key):
         if self.capture.state['running'] or self.capture.state['recording'] or self.workflow.active:
             raise ValueError('Остановите запись и приём перед сменой расчётной РНС.')
@@ -168,12 +175,13 @@ class Application:
             row=db.execute('SELECT body FROM rns_systems WHERE id=?',(key,)).fetchone()
         if not row:raise ValueError('Система РНС не найдена.')
         previous=self.active_rns_id()
-        if previous=='current' and key!='current':
+        if previous==key:return {'id':key,'model':self.model()}
+        if previous:
             with self.db() as db:
-                old=db.execute("SELECT body FROM rns_systems WHERE id='current'").fetchone()
+                old=db.execute('SELECT body FROM rns_systems WHERE id=?',(previous,)).fetchone()
                 if old:
                     meta={k:v for k,v in json.loads(old[0]).items() if k.startswith('_')}
-                    db.execute("UPDATE rns_systems SET body=? WHERE id='current'",(json.dumps(self.model()|meta,ensure_ascii=False),))
+                    db.execute('UPDATE rns_systems SET body=? WHERE id=?',(json.dumps(self.model()|meta,ensure_ascii=False),previous))
         model={k:v for k,v in json.loads(row[0]).items() if not k.startswith('_')}
         current=self.model()
         for field in ('gnss_datum','rns_datum','rns2_datum'):
@@ -222,6 +230,8 @@ class Application:
             raise ValueError('Для этой операции нужен POST-запрос.')
         if self.work is None and path not in WITHOUT_WORK:
             raise ValueError(NO_WORK)
+        if path in ('/api/logger/start', '/api/record/start', '/api/emulator/prepare', '/api/emulator/start') or (path == '/api/grid/mode' and data.get('mode') == 'calculate'):
+            self.require_rns()
         if path == '/api/runtime':
             return {'api_version':2,'storage':str(self.storage.resolve())}
         if path == '/api/works':
@@ -352,9 +362,21 @@ class Application:
             with self.capture.lock:
                 if self.capture.state['recording']:raise ValueError('Завершите измерительную точку.')
                 return self.workflow.phase_create(data,self.model())
+        if path == '/api/geometry/uncertainty':
+            from .uncertainty import calculate
+            self.require_rns()
+            return calculate(self.model(),data['lat'],data['lon'],data.get('sigma',.1))
+        if path == '/api/grid/cell':
+            key=data.get('cell')
+            if not key:
+                point=Coordinates(self.model()).convert(data['lat'],data['lon'],inverse=True) if data.get('map_coordinates') else data
+                key=self.workflow.grid.key(point['lat'],point['lon'])
+            return self.workflow.cell_preview(str(key))
+        if path == '/api/grid/cell/save':
+            return self.workflow.cell_save(data)
         if path == '/api/grid':
             return {'cells':self.workflow.cells(),'work':self.work,'phase':self.workflow.phase(),
-                    'options':self.workflow.options()}|self.workflow.tables()
+                    'options':self.workflow.options(),'model_delays':[self.model()['delay1'],self.model()['delay2']]}|self.workflow.tables()
         if path == '/api/grid/tables':
             return self.workflow.tables(active=(data or {}).get('active') if data and 'active' in data else None)
         if path == '/api/grid/import':
@@ -363,7 +385,7 @@ class Application:
             return self.workflow.table_remove(data)
         if path == '/api/grid/export':
             delays=[data['delay1'],data['delay2']] if data.get('delay1') is not None and data.get('delay2') is not None else None
-            name,content=self.workflow.table_export(data.get('name'),delays)
+            name,content=self.workflow.table_export(data.get('name'),delays,effective=bool(data.get('effective')))
             return {'name':name,'content':content}
         if path == '/api/grid/fit':
             return self.workflow.fit_area()
@@ -398,22 +420,28 @@ class Application:
             pos=coords.convert(data['lat'],data['lon'],inverse=True) if data.get('map_coordinates') else data
             lat,lon=float(pos['lat']),float(pos['lon'])
             grid=self.workflow.grid;half=min(10,max(1,int(data.get("half",5))))
-            cells={c['cell']:c for c in self.workflow.cells()};result=[]
+            from .grid_editor import sea_mask
+            mask=sea_mask(str(ROOT/'web'/'world-land-10m.geojson'))
+            cells=self.workflow.cells();layer=self.workflow.edit_layer();result=[]
             for key in grid.window(lat,lon,half):
-                c=cells.get(key,{})
-                result.append({'cell':key,'polygon':[[p['lat'],p['lon']] for p in (coords.convert(*v) for v in grid.polygon(key))],'approved':c.get('approved')})
+                centre=grid.centre(key)
+                if SK42_GEODESIC.Inverse(self.work['lat'],self.work['lon'],*centre)['s12']>grid.radius+grid.span(key)/2:continue
+                polygon=[[p['lat'],p['lon']] for p in (coords.convert(*v) for v in grid.polygon(key))]
+                if not mask.has_water(min(p[1] for p in polygon),min(p[0] for p in polygon),max(p[1] for p in polygon),max(p[0] for p in polygon)):continue
+                preview=self.workflow.cell_preview(key,cells=cells,layer=layer)
+                result.append(preview|{'polygon':polygon})
             return {'cells':result,'lat_step':grid.lat_step,'lon_step':grid.lon_step,
-                    'radius':grid.radius,'current':grid.key(lat,lon)}
+                    'radius':grid.radius,'current':grid.label((grid.indices(lat,lon)[0]+1)*grid.lat_step,grid.indices(lat,lon)[1]*grid.lon_step)}
         if path == '/api/state':
             points = self.points()
-            return {'work':self.work,'model': self.model(), 'points': [self.brief(p) for p in points], 'route': route(points)}
+            return {'work':self.work,'model': self.model(), 'active_rns_id': self.active_rns_id(), 'points': [self.brief(p) for p in points], 'route': route(points)}
         if path == '/api/rns-systems':
             with self.db() as db:
                 rows = db.execute('SELECT id, body FROM rns_systems ORDER BY rowid').fetchall()
             systems = []
             for index, (key, body) in enumerate(rows):
                 stored = json.loads(body)
-                systems.append({'id': key, 'model': self.model() if key == 'current' and self.active_rns_id() == key else {k: v for k, v in stored.items() if not k.startswith('_')},
+                systems.append({'id': key, 'model': self.model() if self.active_rns_id() == key else {k: v for k, v in stored.items() if not k.startswith('_')},
                                 'active': key == self.active_rns_id(),
                                 'visible': stored.get('_visible', True), 'layer': stored.get('_layer', 'base'),
                                 'order': stored.get('_order', index)})
@@ -571,6 +599,7 @@ class Application:
         if path == '/api/live/config':
             return {'connection':{key:self.capture.config.get(key) for key in ('gnss','rns','rns2','mapping','tolerance','demo') if key in self.capture.config}}
         if path == '/api/live/start':
+            if data.get('rns') or data.get('rns2') or data.get('demo'):self.require_rns()
             if self.workflow.active and bool(data.get('demo'))!=self.workflow.active['demo']:
                 raise ValueError('Нельзя менять демо/реальный источник внутри одного файла записи.')
             if self.capture.state['recording']:
@@ -662,7 +691,7 @@ def handler_for(app):
                 if url.path == '/favicon.ico':
                     self.send_response(204); self.end_headers(); return
                 name = {'/': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css'}.get(url.path)
-                assets = {'/processing.css': ('web/processing.css', 'text/css'), '/processing-core.js': ('web/processing-core.js', 'text/javascript'), '/processing-plot.js': ('web/processing-plot.js', 'text/javascript'), '/processing.js': ('web/processing.js', 'text/javascript'), '/geodesic': ('dist/geodesic.html', 'text/html; charset=utf-8'), '/chart-base.js': ('web/chart-base.js', 'text/javascript'), '/world-land.geojson': ('web/world-land.geojson', 'application/geo+json'),'/world-land-flat.png': ('web/world-land-flat.png', 'image/png'), '/world-land-10m.geojson': ('web/world-land-10m.geojson', 'application/geo+json'), '/baltic-coast-full.geojson': ('web/baltic-coast-full.geojson', 'application/geo+json'), '/world-relief.png': ('web/world-relief.png', 'image/png'), '/baltic-relief.png': ('web/baltic-relief.png', 'image/png'), '/calculator': ('dist/geofactor.html', 'text/html; charset=utf-8'), '/leaflet.js': ('vendor/leaflet/leaflet.js', 'text/javascript'), '/leaflet.css': ('vendor/leaflet/leaflet.css', 'text/css'), '/baltic.geojson': ('web/baltic.geojson', 'application/geo+json'), '/map.js': ('web/map.js', 'text/javascript'), '/corrections-map.js': ('web/corrections-map.js', 'text/javascript'), '/workflow.js': ('web/workflow.js', 'text/javascript'), '/scenarios.js': ('web/scenarios.js', 'text/javascript'), '/emulator.js': ('web/emulator.js', 'text/javascript')}
+                assets = {'/map-controls.css': ('web/map-controls.css', 'text/css'), '/processing.css': ('web/processing.css', 'text/css'), '/processing-core.js': ('web/processing-core.js', 'text/javascript'), '/processing-plot.js': ('web/processing-plot.js', 'text/javascript'), '/processing.js': ('web/processing.js', 'text/javascript'), '/geodesic': ('dist/geodesic.html', 'text/html; charset=utf-8'), '/chart-base.js': ('web/chart-base.js', 'text/javascript'), '/world-land.geojson': ('web/world-land.geojson', 'application/geo+json'),'/world-land-flat.png': ('web/world-land-flat.png', 'image/png'), '/world-land-10m.geojson': ('web/world-land-10m.geojson', 'application/geo+json'), '/baltic-coast-full.geojson': ('web/baltic-coast-full.geojson', 'application/geo+json'), '/world-relief.png': ('web/world-relief.png', 'image/png'), '/baltic-relief.png': ('web/baltic-relief.png', 'image/png'), '/calculator': ('dist/geofactor.html', 'text/html; charset=utf-8'), '/leaflet.js': ('vendor/leaflet/leaflet.js', 'text/javascript'), '/leaflet.css': ('vendor/leaflet/leaflet.css', 'text/css'), '/baltic.geojson': ('web/baltic.geojson', 'application/geo+json'), '/map-display.js': ('web/map-display.js', 'text/javascript'), '/map.js': ('web/map.js', 'text/javascript'), '/corrections-map.js': ('web/corrections-map.js', 'text/javascript'), '/workflow.js': ('web/workflow.js', 'text/javascript'), '/scenarios.js': ('web/scenarios.js', 'text/javascript'), '/emulator.js': ('web/emulator.js', 'text/javascript')}
                 if url.path in assets:
                     filename, content_type = assets[url.path]
                     body = (app.root/filename).read_bytes()
