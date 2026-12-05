@@ -89,7 +89,7 @@ function switchView(view) {
   if(view==='geodesic')$('geodesic-frame').contentWindow?.refreshScenarioMap?.();
   window.workflowUI?.view(view);
   document.querySelectorAll('[data-view]').forEach(b=>{const selected=b.dataset.view===view;b.classList.toggle('active',selected);b.setAttribute('aria-pressed',selected);});
-  if(previous!==view)applySharedMapView(view,revision);
+  if(previous!==view){window.interfaceZoom?.activate(view);applySharedMapView(view,revision);}
   const names={'track-analysis':'Обработка и анализ',geodesic:'Геодезическая задача',calculator:'Геометрический фактор',map:'Карта',measurement:'Приборы',analysis:'Статистика и анализ',corrections:'Картографические поправки',points:'Калибровочные точки'};document.title=(names[view]||'Калибровка')+' — RNS-Trim';
   const url=new URL(location.href);url.searchParams.set('view',view);history.replaceState(null,'',url);
 }

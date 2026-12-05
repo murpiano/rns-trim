@@ -1,6 +1,6 @@
 'use strict';
 window.workflowUI=(()=>{
-  let info=null,logger={status:'stopped'},selected=new Set(),pointFilter=new Set(),rows=[],page=0,total=0,summary=null,currentView='map',gridTables=[],gridActive=null,gridWork=null,gridReloadAt=0,requestVersion=0;
+  let info=null,logger={status:'stopped'},selected=new Set(),pointFilter=new Set(),rows=[],page=0,total=0,summary=null,currentView='map',gridTables=[],gridActive=null,gridWork=null,gridReloadAt=0,requestVersion=0,gridRequest=0,gridBusy=0;
   const labels={crs:'Система координат',datum_operation:'Переход датума',gnss_raw_lat:'Исх. широта ГНСС, °',gnss_raw_lon:'Исх. долгота ГНСС, °',gnss_input_datum:'Система ГНСС',receiver_raw_lat:'Исх. широта РНС, °',receiver_raw_lon:'Исх. долгота РНС, °',rns_input_datum:'Система РНС',receiver_cog:'COG от приёмника РНС, °',receiver_sog:'SOG от приёмника РНС, уз',receiver_lat:'Широта от приёмника РНС, °',receiver_lon:'Долгота от приёмника РНС, °',position_seed:'Опора решения РНС',time_source:'Источник времени',utc:'Дата и время UTC',source_time:'Время источника UTC',segment:'Сегмент',point:'Измерительная точка',phase:'Этап',demo:'Демо',gnss_lat:'ГНСС широта СК-42, °',gnss_lon:'ГНСС долгота СК-42, °',rns_lat:'РНС широта СК-42, °',rns_lon:'РНС долгота СК-42, °',ref1:'Эталон ЛП1, мкс',ref2:'Эталон ЛП2, мкс',lp1:'РНС ЛП1, мкс',lp2:'РНС ЛП2, мкс',delta1:'Δ ЛП1, мкс',delta2:'Δ ЛП2, мкс',north:'На север, м',east:'На восток, м',bearing:'Направление ошибки, °',distance:'Расстояние, м',cog:'COG, °',sog:'SOG, уз',cell:'Квадрат',correction1:'δ ЛП1, мкс',correction2:'δ ЛП2, мкс',corrected_lp1:'Испр. ЛП1, мкс',corrected_lp2:'Испр. ЛП2, мкс',corrected_lat:'Испр. широта, °',corrected_lon:'Испр. долгота, °',corrected_north:'Испр. север, м',corrected_east:'Испр. восток, м',corrected_bearing:'Испр. направление, °',corrected_distance:'Испр. расстояние, м',correction_status:'Применение поправки',grid_version:'Версия поправки',model_version:'Версия модели'};
   const columns=['utc','point','gnss_lat','gnss_lon','lp1','lp2','rns_lat','rns_lon','bearing','distance'];
   labels.bearing='Курс ГНСС → РНС, °';
@@ -19,7 +19,7 @@ window.workflowUI=(()=>{
   // The deleted scenario leaves the screen on the same view, emptied of its data.
   async function closed(){
     requestVersion++;state.project=null;state.history=[];state.gnssHistory=[];state.cloudAfter=state.gnssAfter=0;
-    selected.clear();pointFilter.clear();page=0;total=0;rows=[];summary=null;info=null;logger={status:'stopped'};gridTables=[];gridActive=null;gridReloadAt=0;
+    selected.clear();pointFilter.clear();page=0;total=0;rows=[];summary=null;info=null;logger={status:'stopped'};gridTables=[];gridActive=null;gridReloadAt=0;gridRequest++;
     el('work-name').textContent='';
     el('analysis-recording').replaceChildren(new Option('Все записи сценария',''));
     el('analysis-points-options').replaceChildren();el('analysis-points-filter').hidden=true;
@@ -73,22 +73,38 @@ window.workflowUI=(()=>{
   }
   // The file chosen is the whole layer: which one, what it covers and which station
   // delays it was left over from, because a correction only holds against those.
-  function renderGridTables(){
-    const select=el('grid-table-select');
-    // The option says everything the tab has to say about a file: what it is called,
-    // how many squares it holds and against which station delays. The chart says the rest.
-    const signature=JSON.stringify([gridTables,gridActive]);if(select.dataset.signature===signature)return;select.dataset.signature=signature;
-    select.innerHTML='<option value="">Файл поправок не выбран</option>'
-      +gridTables.map(t=>`<option value="${escapeHTML(t.id)}">${escapeHTML(t.name)} · ${t.count} кв. · ${format(t.delay1,false,1)} / ${format(t.delay2,false,1)} мкс</option>`).join('');
-    select.value=gridActive||'';
-    el('grid-table-remove').disabled=!gridTables.some(t=>t.id===gridActive);
+  function gridControls(){
+    const chosen=gridTables.some(t=>t.id===el('grid-table-select').value);
+    el('grid-table-select').disabled=!!gridBusy;
+    el('grid-table-import').disabled=!!gridBusy;
+    el('grid-table-load').disabled=!!gridBusy||el('grid-table-select').value===(gridActive||'');
+    el('grid-table-remove').disabled=!!gridBusy||!chosen;
+    el('grid-table-export').disabled=!!gridBusy;
   }
-  async function loadGrid(){
-    gridReloadAt=Date.now();const data=await api('/api/grid');if(gridWork&&gridWork.id!==data.work.id)closeCell();gridWork=data.work;gridTables=data.tables||[];gridActive=data.active||null;
-    renderGridArea();renderGridTables();const table=gridTables.find(t=>t.id===gridActive),delays=data.model_delays;el('grid-delay-info').textContent=delays?'Задержки текущей РНС: '+delays.map(n=>format(n,false,1)).join(' / ')+' мкс.'+(table&&[table.delay1,table.delay2].some((n,i)=>Math.abs(n-delays[i])>1e-8)?' Файл несовместим: '+[table.delay1,table.delay2].map(n=>format(n,false,1)).join(' / ')+' мкс. Применение запрещено.':''):'';
-    selectionChanged();await navigationUI.refreshGrid();await window.correctionsMap?.refresh(data);
+  function renderGridTables(selectActive=false){
+    const select=el('grid-table-select'),previous=select.value;
+    const keep=!selectActive&&select.dataset.work===gridWork?.id&&select.dataset.active!==undefined&&previous!==select.dataset.active&&(previous===''||gridTables.some(t=>t.id===previous));
+    const signature=JSON.stringify([gridWork?.id,gridTables,gridActive]);
+    if(select.dataset.signature!==signature){
+      select.dataset.signature=signature;
+      select.innerHTML='<option value="">Без файла — квадраты текущего этапа</option>'
+        +gridTables.map(t=>`<option value="${escapeHTML(t.id)}">${t.id===gridActive?'Текущий · ':''}${escapeHTML(t.name)} · ${t.count} кв. · ${format(t.delay1,false,1)} / ${format(t.delay2,false,1)} мкс</option>`).join('');
+    }
+    select.value=keep?previous:gridActive||'';select.dataset.active=gridActive||'';select.dataset.work=gridWork?.id||'';gridControls();
   }
-  async function chooseGridTable(active){closeCell();await api('/api/grid/tables',{active});await loadGrid();const table=gridTables.find(t=>t.id===gridActive);notice(table?`Поправки «${table.name}» на карте: квадратов ${table.count}.`:'Поправки с карты сняты.');}
+  async function loadGrid(selectActive=false){
+    const revision=++gridRequest;gridReloadAt=Date.now();const data=await api('/api/grid');
+    if(revision!==gridRequest||data.work.id!==state.project?.work?.id)return;
+    if(gridWork&&(gridWork.id!==data.work.id||gridActive!==data.active))closeCell();
+    gridWork=data.work;gridTables=data.tables||[];gridActive=data.active||null;
+    renderGridArea();renderGridTables(selectActive);const table=gridTables.find(t=>t.id===gridActive),delays=data.model_delays;el('grid-delay-info').textContent=delays?'Задержки текущей РНС: '+delays.map(n=>format(n,false,1)).join(' / ')+' мкс.'+(table&&[table.delay1,table.delay2].some((n,i)=>Math.abs(n-delays[i])>1e-8)?' Файл несовместим: '+[table.delay1,table.delay2].map(n=>format(n,false,1)).join(' / ')+' мкс. Применение запрещено.':''):'';
+    selectionChanged();await Promise.all([navigationUI.refreshGrid(),window.correctionsMap?.refresh(data)]);
+  }
+  async function editGrid(task){
+    if(gridBusy)throw Error('Дождитесь завершения загрузки поправок.');gridBusy++;gridRequest++;closeCell();gridControls();
+    try{await task();await loadGrid(true);}finally{gridBusy--;gridControls();}
+  }
+  async function chooseGridTable(active){await editGrid(async()=>{await api('/api/grid/tables',{active});});const table=gridTables.find(t=>t.id===gridActive);notice(table?`Поправки «${table.name}» на карте: квадратов ${table.count}.`:'Показаны квадраты текущего этапа без файла.');}
   function live(data){
     if(data.work&&state.project?.work&&data.work.id!==state.project.work.id&&!el('works-dialog').open&&!state.busy){notice('В другой вкладке открыт другой сценарий. Выберите сценарий для этого окна.',true);window.scenariosUI.show().catch(error=>notice(error.message,true));}
     if(data.logger)logger=data.logger;renderLogger();const m=data.measurement;
@@ -100,7 +116,7 @@ window.workflowUI=(()=>{
     el('rns-coordinate-mode').textContent=m?.rns_lat!=null&&m?.gnss_lat==null?(m.position_seed==='Координаты приёмника РНС'?'автономно · приёмник РНС':'автономно · район работы'):'опора ГНСС';
     if(m?.gnss_lat==null&&m?.rns_lat!=null){el('rns-lat').textContent=displayCoordinate(m.rns_lat,true);el('rns-lon').textContent=displayCoordinate(m.rns_lon,false);}
     const pair=(a,b,digits=3)=>a==null||b==null?'—':`${format(a,false,digits)} / ${format(b,false,digits)}`;
-    window.correctionsMap?.live(data);if(currentView==='corrections'&&Date.now()-gridReloadAt>2500)loadGrid().catch(error=>el('grid-error').textContent=error.message);
+    window.correctionsMap?.live(data);if(currentView==='corrections'&&!gridBusy&&Date.now()-gridReloadAt>2500)loadGrid().catch(error=>el('grid-error').textContent=error.message);
   }
   async function view(name){currentView=name;try{if(name==='analysis')await loadRecordings();if(name==='corrections'){await loadGrid();await window.correctionsMap?.routes();window.correctionsMap?.resize();}}catch(error){notice(error.message,true);}}
   async function init(){
@@ -120,16 +136,16 @@ window.workflowUI=(()=>{
       el('phase-common1').value=summary?.station_delay1==null?0:Number((summary.station_delay1-p.delay1).toFixed(4));
       el('phase-common2').value=summary?.station_delay2==null?0:Number((summary.station_delay2-p.delay2).toFixed(4));el('phase-error').textContent='';el('phase-dialog').showModal();});
     el('phase-form').addEventListener('submit',event=>{event.preventDefault();action(el('phase-save'),'phase-error',async()=>{await api('/api/phase',{name:el('phase-name').value,delay1:numeric('phase-delay1','phase-error'),delay2:numeric('phase-delay2','phase-error'),common1:numeric('phase-common1','phase-error'),common2:numeric('phase-common2','phase-error')});el('phase-dialog').close();await loadInfo();notice('Введённые задержки сохранены как новый этап. Применение старого слоя выключено.');});});
-    bind('grid-table-load',()=>chooseGridTable(el('grid-table-select').value),'grid-error');
+    el('grid-table-select').addEventListener('change',gridControls);
+    el('grid-table-load').addEventListener('click',()=>action(null,'grid-error',()=>chooseGridTable(el('grid-table-select').value)));
     bind('grid-table-export',async()=>{const result=await api('/api/grid/export',{effective:true});const blob=new Blob([result.content],{type:'application/vnd.ms-excel;charset=utf-8'}),url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=result.name.replace(/[\\/:*?"<>|]/g,'_')+'.xls';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);},'grid-error');
     el('grid-table-import').addEventListener('change',()=>{const input=el('grid-table-import'),file=input.files[0];input.value='';if(!file)return;action(null,'grid-error',async()=>{
       if(file.size>8*1024*1024)throw new Error('Выберите файл поправок размером до 8 МБ.');
       const bytes=new Uint8Array(await file.arrayBuffer());let binary='';
       for(let i=0;i<bytes.length;i+=32768)binary+=String.fromCharCode(...bytes.subarray(i,i+32768));
-      await api('/api/grid/import',{name:file.name.replace(/\.[^.]+$/,''),file:file.name,content:btoa(binary)});
-      await loadGrid();const table=gridTables.find(t=>t.id===gridActive);
-      notice(`Файл поправок загружен: квадратов ${table?.count??0}.`);});});
-    bind('grid-table-remove',async()=>{const table=gridTables.find(t=>t.id===gridActive);if(!table)return;await api('/api/grid/remove',{id:table.id});await loadGrid();notice(`Файл поправок «${table.name}» удалён.`);},'grid-error');
+      let result;await editGrid(async()=>{result=await api('/api/grid/import',{name:file.name.replace(/\.[^.]+$/,''),file:file.name,content:btoa(binary)});});const table=gridTables.find(t=>t.id===gridActive);
+      notice(`Файл поправок ${result.replaced?'обновлён':'загружен'}: квадратов ${table?.count??0}.`);});});
+    el('grid-table-remove').addEventListener('click',()=>action(null,'grid-error',async()=>{const table=gridTables.find(t=>t.id===el('grid-table-select').value);if(!table)return;await editGrid(()=>api('/api/grid/remove',{id:table.id}));notice(`Файл поправок «${table.name}» удалён.`);}));
     await window.correctionsMap?.init();
   }
   let cellDraft=null,cellRequest=0;

@@ -58,6 +58,9 @@ class CoordinateTests(unittest.TestCase):
             mapped=app.api('/api/map/convert',{'points':[centre]})['points'][0]
             back=app.api('/api/map/convert',{'points':[mapped],'direction':'to-sk42'})['points'][0]
             self.assertLess(vector(centre['lat'],centre['lon'],back['lat'],back['lon'])['distance'],.01)
+            self.assertEqual(app.api('/api/grid/view',mapped|{'half':1,'map_coordinates':True})['cells'],[])
+            draft=app.workflow.cell_preview(app.workflow.grid.key(centre['lat'],centre['lon']))
+            app.workflow.cell_save(draft|{'lp1':1,'lp2':2,'reliable':True})
             cells=app.api('/api/grid/view',mapped|{'half':1,'map_coordinates':True})['cells']
             self.assertGreater(len(cells),0)
             self.assertLessEqual(len(cells),9)

@@ -19,7 +19,7 @@ window.correctionsMap=(()=>{
  async function grid(){
   if(!gridLayer)return;
   const background=el('correction-show-grid').checked,values=el('correction-show-grid-values').checked;
-  const version=++gridVersion;if((!background&&!values)||map.getZoom()<zoomFloor(gridData?.work?.lat_step)){gridLayer.clearLayers();viewSignature='';return;}
+  const version=++gridVersion;if((!background&&!values)||!gridData?.cells?.length||map.getZoom()<zoomFloor(gridData?.work?.lat_step)){gridLayer.clearLayers();viewSignature='';return;}
   const requested=JSON.stringify([gridSignature,background,values,map.getCenter().lat,map.getCenter().lng,map.getZoom()]);if(requested===viewSignature)return;
   const c=map.getCenter().wrap();let value;try{value=await api('/api/grid/view',{lat:c.lat,lon:c.lng,half:8,map_coordinates:true});}catch(error){if(version===gridVersion)throw error;return;}if(version!==gridVersion)return;
   // Two steps above the zoom that draws the cells: at one step a cell is narrower
@@ -37,7 +37,7 @@ window.correctionsMap=(()=>{
  function tracks(){if(map&&trackLayer)window.navigationUI?.renderTrackOverlay(map,trackLayer,{gnss:el('correction-show-gnss-track').checked,rns:el('correction-show-rns-track').checked,rns2:el('correction-show-rns2-track').checked});}
  async function refresh(data){
   gridData=data;if(!map||!gridLayer)return;
-  const signature=JSON.stringify([data.work.id,data.work.lat_step,data.work.lon_step,data.cells]);
+  const signature=JSON.stringify([data.work.id,data.work.lat_step,data.work.lon_step,data.work.radius,data.active,data.cells]);
   if(data.work.id!==workId){workId=data.work.id;shipPosition=null;markerSignature='';markers.clear();shipMarker=null;shipLayer.clearLayers();viewSignature='';await routes();tracks();}
   if(signature!==gridSignature){gridSignature=signature;viewSignature='';await grid();}
  }

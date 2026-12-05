@@ -20,7 +20,7 @@ if STAGE.exists():
     shutil.rmtree(STAGE)
 shutil.copytree(RUNTIME, STAGE, ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
 application = STAGE / 'resources' / 'app'
-for name in ('main.cjs', 'gateway.cjs', 'package.json', 'backend.py', 'icon.png', 'icon.ico'):
+for name in ('main.cjs', 'interface-zoom.cjs', 'gateway.cjs', 'package.json', 'backend.py', 'icon.png', 'icon.ico'):
     shutil.copy2(ROOT / 'desktop' / name, application / name)
 (application / 'config.json').write_text(json.dumps({'bundledOnly': True}), encoding='utf-8')
 project = STAGE / 'resources' / 'project'

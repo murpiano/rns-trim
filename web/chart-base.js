@@ -1,11 +1,11 @@
 // Native page zoom scales all maps, dialogs and embedded calculators together.
 (()=>{const owner=window.parent||window;if(!/[?&]desktop=1(?:&|$)/.test(owner.location?.search||''))return;
-const zoom=direction=>owner.open('rns-window:zoom-'+direction);
-if(owner.physicalControlDown===undefined)owner.physicalControlDown=false;
-window.addEventListener?.('blur',()=>{owner.physicalControlDown=false;});
-document.addEventListener('keyup',e=>{if(e.key==='Control'||/^Control/.test(e.code))owner.physicalControlDown=false;},true);
-document.addEventListener('wheel',e=>{if(!e.ctrlKey||!e.deltaY)return;e.preventDefault();e.stopImmediatePropagation();if(owner.physicalControlDown){zoom(e.deltaY<0?'in':'out');return;}const map=e.target.closest?.('.leaflet-container')?.offlineChartMap;if(map){const amount=Math.max(-.5,Math.min(.5,-e.deltaY*.01));map.setZoomAround(map.mouseEventToContainerPoint(e),map.getZoom()+amount,{animate:false});}},{capture:true,passive:false});
-document.addEventListener('keydown',e=>{if(e.key==='Control'||/^Control/.test(e.code))owner.physicalControlDown=true;if(owner.appShortcuts?.capturing?.()||!e.ctrlKey||e.altKey||e.metaKey||e.target.closest?.('input,textarea,select,[contenteditable=true]'))return;const direction=['Equal','NumpadAdd'].includes(e.code)?'in':['Minus','NumpadSubtract'].includes(e.code)?'out':e.code==='Digit0'?'reset':null;if(!direction)return;e.preventDefault();e.stopImmediatePropagation();zoom(direction);},true);
+const active=()=>owner.document.querySelector('.tabs [data-view].active')?.dataset.view||'map';
+const zoom=direction=>owner.open('rns-window:zoom-'+direction+'?view='+active());
+owner.interfaceZoom={activate:view=>owner.open('rns-window:zoom-view?view='+view)};
+// Chromium reports trackpad pinch as Ctrl-wheel. Every wheel gesture belongs to the map.
+document.addEventListener('wheel',e=>{if(!e.ctrlKey||!e.deltaY)return;e.preventDefault();e.stopImmediatePropagation();const map=e.target.closest?.('.leaflet-container')?.offlineChartMap;if(map){const amount=Math.max(-.5,Math.min(.5,-e.deltaY*.01));map.setZoomAround(map.mouseEventToContainerPoint(e),map.getZoom()+amount,{animate:false});}},{capture:true,passive:false});
+document.addEventListener('keydown',e=>{if(owner.appShortcuts?.capturing?.()||!e.ctrlKey||e.altKey||e.metaKey||e.target.closest?.('input,textarea,select,[contenteditable=true]'))return;const direction=['Equal','NumpadAdd'].includes(e.code)?'in':['Minus','NumpadSubtract'].includes(e.code)?'out':e.code==='Digit0'?'reset':null;if(!direction)return;e.preventDefault();e.stopImmediatePropagation();zoom(direction);},true);
 })();
 /* Canonical offline chart appearance; each caller supplies data in its display datum. */
 'use strict';
