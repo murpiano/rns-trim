@@ -28,7 +28,7 @@ if($RestartBackend){
     Stop-Process -Id $listener.OwningProcess -Force
   }
 }
-foreach($name in @('main.cjs','gateway.cjs','package.json','backend.py','icon.png','icon.ico')){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Join-Path $destination ('resources\app\'+$name)) -Force}
+foreach($name in @('main.cjs','interface-zoom.cjs','gateway.cjs','package.json','backend.py','icon.png','icon.ico')){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Join-Path $destination ('resources\app\'+$name)) -Force}
 foreach($folder in @('web','calibration')){
  & robocopy (Join-Path $root $folder) (Join-Path $destination ('resources\project\'+$folder)) /E /NFL /NDL /NJH /NJS /NP /XD __pycache__ | Out-Null
  if($LASTEXITCODE -gt 7){throw 'Ошибка обновления ресурсов'}

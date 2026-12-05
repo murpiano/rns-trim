@@ -14,7 +14,7 @@ exe=OUT/'CalibrationRNS.exe'
 if exe.exists():exe.unlink()
 (OUT/'electron.exe').rename(exe)
 resources=OUT/'resources';application=resources/'app';application.mkdir(exist_ok=True)
-for name in ('main.cjs','gateway.cjs','package.json','backend.py','icon.png','icon.ico'):shutil.copy2(ROOT/'desktop'/name,application/name)
+for name in ('main.cjs','interface-zoom.cjs','gateway.cjs','package.json','backend.py','icon.png','icon.ico'):shutil.copy2(ROOT/'desktop'/name,application/name)
 source=subprocess.check_output(['wslpath','-w',str(ROOT)],text=True).strip()
 (application/'config.json').write_text(json.dumps({'sourceRoot':source},ensure_ascii=False),encoding='utf-8')
 python=resources/'python';python.mkdir(exist_ok=True)

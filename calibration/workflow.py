@@ -843,13 +843,26 @@ class Workflow:
         body={'id':uuid.uuid4().hex,'name':name or 'Поправки','file':str(data.get('file') or '')[:200],
               'delay1':parsed['delay1'],'delay2':parsed['delay2'],'cells':parsed['cells'],'imported':now()}
         with self.lock,self.db() as db:
-            db.execute('INSERT INTO grid_tables VALUES(?,?)',(body['id'],dumps(body)))
-        return self.tables(active=body['id'])
+            previous=next((json.loads(row[0]) for row in db.execute('SELECT body FROM grid_tables')
+                           if body['file'] and json.loads(row[0]).get('file')==body['file']),None)
+            if previous:
+                body['id']=previous['id']
+                db.execute('DELETE FROM work_options WHERE key=?',('grid_edits:table:'+body['id'],))
+            db.execute('INSERT INTO grid_tables VALUES(?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body',(body['id'],dumps(body)))
+        result=self.tables(active=body['id'])
+        return result|{'replaced':previous is not None}
     def table_remove(self,data):
+        key=str(data.get('id',''))
         with self.lock,self.db() as db:
-            db.execute('DELETE FROM grid_tables WHERE id=?',(str(data.get('id','')),))
-        chosen=self.tables()['active']
-        return self.tables(active='' if chosen and chosen==str(data.get('id','')) else None)
+            if not db.execute('SELECT 1 FROM grid_tables WHERE id=?',(key,)).fetchone():
+                raise ValueError('Файл поправок не найден.')
+            selected=db.execute('SELECT body FROM work_options WHERE key=?',('grid_table',)).fetchone()
+            db.execute('DELETE FROM grid_tables WHERE id=?',(key,))
+            db.execute('DELETE FROM work_options WHERE key=?',('grid_edits:table:'+key,))
+            if selected and json.loads(selected[0])==key:
+                db.execute('UPDATE work_options SET body=? WHERE key=?',(dumps(None),'grid_table'))
+            self.approval_cache.clear()
+        return self.tables()
     def table_export(self,name=None,delays=None,effective=False):
         """The squares of this scenario as a correction file.
 

@@ -375,8 +375,9 @@ class Application:
         if path == '/api/grid/cell/save':
             return self.workflow.cell_save(data)
         if path == '/api/grid':
-            return {'cells':self.workflow.cells(),'work':self.work,'phase':self.workflow.phase(),
-                    'options':self.workflow.options(),'model_delays':[self.model()['delay1'],self.model()['delay2']]}|self.workflow.tables()
+            with self.workflow.lock:
+                return {'cells':self.workflow.cells(),'work':self.work,'phase':self.workflow.phase(),
+                        'options':self.workflow.options(),'model_delays':[self.model()['delay1'],self.model()['delay2']]}|self.workflow.tables()
         if path == '/api/grid/tables':
             return self.workflow.tables(active=(data or {}).get('active') if data and 'active' in data else None)
         if path == '/api/grid/import':
@@ -429,6 +430,7 @@ class Application:
                 polygon=[[p['lat'],p['lon']] for p in (coords.convert(*v) for v in grid.polygon(key))]
                 if not mask.has_water(min(p[1] for p in polygon),min(p[0] for p in polygon),max(p[1] for p in polygon),max(p[0] for p in polygon)):continue
                 preview=self.workflow.cell_preview(key,cells=cells,layer=layer)
+                if all(value is None for value in preview['values'].values()):continue
                 result.append(preview|{'polygon':polygon})
             return {'cells':result,'lat_step':grid.lat_step,'lon_step':grid.lon_step,
                     'radius':grid.radius,'current':grid.label((grid.indices(lat,lon)[0]+1)*grid.lat_step,grid.indices(lat,lon)[1]*grid.lon_step)}

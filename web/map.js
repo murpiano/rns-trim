@@ -824,10 +824,12 @@ function autoDetectCoordFormat(str){const s=String(str||'');if(/″|″|''/.test
  // The zoom at which squares become legible scales with their latitude step: 0.09
  // degrees (about 10 km) needs zoom 7, a step eight times that three steps further out.
  function gridZoomFloor(latStep){return Math.max(2,7-Math.round(Math.log2((latStep||.09)/.09)));}
+ let gridRenderVersion=0;
  async function refreshGrid(){
+  const request=++gridRenderVersion;
   if(!gridShown||!gridLayer||map.getZoom()<gridZoomFloor(work?.lat_step))return;
   const version=epoch,c=map.getCenter().wrap();
-  try{const value=await api('/api/grid/view',{lat:c.lat,lon:c.lng,half:8,map_coordinates:true});if(version!==epoch||!gridShown)return;gridLayer.clearLayers();
+  try{const value=await api('/api/grid/view',{lat:c.lat,lon:c.lng,half:8,map_coordinates:true});if(version!==epoch||request!==gridRenderVersion||!gridShown)return;gridLayer.clearLayers();
    // Same threshold as the corrections chart: one layer, one zoom at which it reads.
    const labelZoom=gridZoomFloor(value.lat_step)+2;
    for(const cell of value.cells){L.polygon(cell.polygon,{color:cell.approved?'#24704e':'#7f998d',weight:1,fillOpacity:cell.approved?.08:0,interactive:false}).addTo(gridLayer);
