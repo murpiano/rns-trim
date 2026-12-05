@@ -27,3 +27,7 @@ html body .map-controls-menu > .map-control-summary:hover{background:#d1dfe1}
 html body .map-control:focus-visible,
 html body .map-ship-control:focus-within,
 html body .map-control-summary:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+
+.ship-symbol{width:36px;height:51px;fill:var(--primary);stroke:#fff;stroke-width:2;filter:drop-shadow(0 1px 2px #172d4077)}
+.ship-rns{fill:var(--secondary)}
+.ship-dr{fill:var(--muted);stroke-dasharray:3 2}

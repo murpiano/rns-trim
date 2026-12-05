@@ -64,6 +64,7 @@ class Capture:
         self.events = deque(maxlen=30)
         self.positions = deque(maxlen=300)
         self.rns2_positions = deque(maxlen=300)
+        self.rnp_positions = {role: deque(maxlen=300) for role in ('rns', 'rns2')}
         self.gnss_positions = deque(maxlen=300)
         self.state = {'running': False, 'demo': False, 'gnss': {}, 'rns': {}, 'rns2': {}, 'recording': False, 'count': 0}
         self.samples, self.latest = [], None
@@ -115,7 +116,7 @@ class Capture:
             physical_roles=list(roles)
             if config.get('emulator'): roles=[role for role in ('gnss','rns','rns2') if config.get(role,{}).get('port')]
             self.path, self.ports = path, opened
-            self.stop_event.clear(); self.events.clear(); self.positions.clear(); self.rns2_positions.clear(); self.gnss_positions.clear()
+            self.stop_event.clear(); [items.clear() for items in self.rnp_positions.values()]; self.events.clear(); self.positions.clear(); self.rns2_positions.clear(); self.gnss_positions.clear()
             self.latest, self.samples = None, []
             self.satellite_systems = {}
             self.state = {'running': True, 'demo': bool(config.get('demo')), 'emulator': bool(config.get('emulator')), 'gnss': {'count': 0},
@@ -278,6 +279,7 @@ class Capture:
                 lp1, lp2 = number(fields[int(mapping['lp1'])]), number(fields[int(mapping['lp2'])])
                 state['lp1'], state['lp2'] = lp1, lp2
                 state['lp_received'] = time.monotonic()
+                if rma is None or rma['valid']:self.rnp_positions['rns'].append({'lp1': lp1, 'lp2': lp2, 'time': datetime.now(timezone.utc).isoformat(), 'sequence': state['count']})
                 state['sample_valid']=rma['valid'] if rma is not None else None
                 state['sample_reported']=state.get('reported_fix')
                 state['sample_received']=time.monotonic()
@@ -365,6 +367,7 @@ class Capture:
             else:
                 return
             state.update(lp1=lp1, lp2=lp2, lp_received=time.monotonic(), sample_valid=valid, error=None if valid else 'РНС 2: приёмник пометил решение недостоверным.')
+            if valid:self.rnp_positions['rns2'].append({'lp1': lp1, 'lp2': lp2, 'time': datetime.now(timezone.utc).isoformat(), 'sequence': state['count']})
             state.pop('position', None)
             state.pop('delta1', None); state.pop('delta2', None)
             fix = self.latest
@@ -540,6 +543,7 @@ class Capture:
                 snapshot[role]['lp_age'] = None if lp_received is None else time.monotonic()-lp_received
             snapshot['tolerance'] = number(self.config.get('tolerance', 2))
             snapshot['positions'] = json.loads(json.dumps(list(self.positions)))
+            snapshot['rnp_positions'] = {role: list(items) for role, items in self.rnp_positions.items()}
             snapshot['rns2_positions'] = json.loads(json.dumps(list(self.rns2_positions)))
             snapshot['gnss_positions'] = json.loads(json.dumps(list(self.gnss_positions)))
             for role in ('gnss', 'rns', 'rns2'):

@@ -67,8 +67,8 @@ window.workflowUI=(()=>{
   // layer is named - in the tab's own heading and on the chart's legend.
   function renderGridArea(){
     const size=`${step(gridWork?.lat_step)} × ${step(gridWork?.lon_step)}`;
-    document.querySelector('#correction-show-grid').closest('label').lastChild.textContent=` Сетка ${size}`;
-    el('correction-show-grid').setAttribute('aria-label',`Сетка ${size}`);
+    document.querySelector('#correction-show-grid').closest('label').lastChild.textContent=` Фон ${size}`;
+    el('correction-show-grid').setAttribute('aria-label',`Фон сетки ${size}`);
     el('map-show-grid')?.setAttribute('aria-label',`Сетка ${size}`);
   }
   // The file chosen is the whole layer: which one, what it covers and which station
@@ -77,17 +77,18 @@ window.workflowUI=(()=>{
     const select=el('grid-table-select');
     // The option says everything the tab has to say about a file: what it is called,
     // how many squares it holds and against which station delays. The chart says the rest.
+    const signature=JSON.stringify([gridTables,gridActive]);if(select.dataset.signature===signature)return;select.dataset.signature=signature;
     select.innerHTML='<option value="">Файл поправок не выбран</option>'
       +gridTables.map(t=>`<option value="${escapeHTML(t.id)}">${escapeHTML(t.name)} · ${t.count} кв. · ${format(t.delay1,false,1)} / ${format(t.delay2,false,1)} мкс</option>`).join('');
     select.value=gridActive||'';
     el('grid-table-remove').disabled=!gridTables.some(t=>t.id===gridActive);
   }
   async function loadGrid(){
-    gridReloadAt=Date.now();const data=await api('/api/grid');gridWork=data.work;gridTables=data.tables||[];gridActive=data.active||null;
-    renderGridArea();renderGridTables();
+    gridReloadAt=Date.now();const data=await api('/api/grid');if(gridWork&&gridWork.id!==data.work.id)closeCell();gridWork=data.work;gridTables=data.tables||[];gridActive=data.active||null;
+    renderGridArea();renderGridTables();const table=gridTables.find(t=>t.id===gridActive),delays=data.model_delays;el('grid-delay-info').textContent=delays?'Задержки текущей РНС: '+delays.map(n=>format(n,false,1)).join(' / ')+' мкс.'+(table&&[table.delay1,table.delay2].some((n,i)=>Math.abs(n-delays[i])>1e-8)?' Файл несовместим: '+[table.delay1,table.delay2].map(n=>format(n,false,1)).join(' / ')+' мкс. Применение запрещено.':''):'';
     selectionChanged();await navigationUI.refreshGrid();await window.correctionsMap?.refresh(data);
   }
-  async function chooseGridTable(active){await api('/api/grid/tables',{active});await loadGrid();const table=gridTables.find(t=>t.id===gridActive);notice(table?`Поправки «${table.name}» на карте: квадратов ${table.count}.`:'Поправки с карты сняты.');}
+  async function chooseGridTable(active){closeCell();await api('/api/grid/tables',{active});await loadGrid();const table=gridTables.find(t=>t.id===gridActive);notice(table?`Поправки «${table.name}» на карте: квадратов ${table.count}.`:'Поправки с карты сняты.');}
   function live(data){
     if(data.work&&state.project?.work&&data.work.id!==state.project.work.id&&!el('works-dialog').open&&!state.busy){notice('В другой вкладке открыт другой сценарий. Выберите сценарий для этого окна.',true);window.scenariosUI.show().catch(error=>notice(error.message,true));}
     if(data.logger)logger=data.logger;renderLogger();const m=data.measurement;
@@ -119,7 +120,8 @@ window.workflowUI=(()=>{
       el('phase-common1').value=summary?.station_delay1==null?0:Number((summary.station_delay1-p.delay1).toFixed(4));
       el('phase-common2').value=summary?.station_delay2==null?0:Number((summary.station_delay2-p.delay2).toFixed(4));el('phase-error').textContent='';el('phase-dialog').showModal();});
     el('phase-form').addEventListener('submit',event=>{event.preventDefault();action(el('phase-save'),'phase-error',async()=>{await api('/api/phase',{name:el('phase-name').value,delay1:numeric('phase-delay1','phase-error'),delay2:numeric('phase-delay2','phase-error'),common1:numeric('phase-common1','phase-error'),common2:numeric('phase-common2','phase-error')});el('phase-dialog').close();await loadInfo();notice('Введённые задержки сохранены как новый этап. Применение старого слоя выключено.');});});
-    el('grid-table-select').addEventListener('change',()=>action(null,'grid-error',()=>chooseGridTable(el('grid-table-select').value)));
+    bind('grid-table-load',()=>chooseGridTable(el('grid-table-select').value),'grid-error');
+    bind('grid-table-export',async()=>{const result=await api('/api/grid/export',{effective:true});const blob=new Blob([result.content],{type:'application/vnd.ms-excel;charset=utf-8'}),url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=result.name.replace(/[\\/:*?"<>|]/g,'_')+'.xls';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);},'grid-error');
     el('grid-table-import').addEventListener('change',()=>{const input=el('grid-table-import'),file=input.files[0];input.value='';if(!file)return;action(null,'grid-error',async()=>{
       if(file.size>8*1024*1024)throw new Error('Выберите файл поправок размером до 8 МБ.');
       const bytes=new Uint8Array(await file.arrayBuffer());let binary='';
@@ -130,7 +132,11 @@ window.workflowUI=(()=>{
     bind('grid-table-remove',async()=>{const table=gridTables.find(t=>t.id===gridActive);if(!table)return;await api('/api/grid/remove',{id:table.id});await loadGrid();notice(`Файл поправок «${table.name}» удалён.`);},'grid-error');
     await window.correctionsMap?.init();
   }
-  // The chart carries the numbers: a click on a square has nothing left to open.
-  function showCell(){}
+  let cellDraft=null,cellRequest=0;
+  function closeCell(){cellRequest++;cellDraft=null;el('grid-cell-panel').hidden=true;document.querySelector('.corrections-layout').classList.remove('editing-cell');window.correctionsMap?.resize();}
+  async function showCell(key,position){const revision=++cellRequest;try{const data=await api('/api/grid/cell',key?{cell:key}:{...position,map_coordinates:true});if(revision!==cellRequest)return;cellDraft=data;el('grid-cell-title').textContent=data.cell;const points=data.bounds_sk42,south=Math.min(...points.map(p=>p[0])),north=Math.max(...points.map(p=>p[0])),west=Math.min(...points.map(p=>p[1])),east=Math.max(...points.map(p=>p[1]));el('grid-cell-bounds').textContent='Границы СК-42: '+south.toFixed(4)+'°–'+north.toFixed(4)+'°N; '+west.toFixed(4)+'°–'+east.toFixed(4)+'°E.';for(const lp of [1,2]){const field='lp'+lp;el('grid-cell-'+field).value=data.values[field]==null?'':String(data.values[field]).replace('.',',');el('grid-cell-'+field).removeAttribute('aria-invalid');const origin=data.provenance[field],text=[origin.text,origin.confirmation,...(origin.sources||[]).map(p=>p.cell+': '+format(p.value)+' мкс'+(p.distance_km!=null?', '+p.distance_km+' км':''))].filter(Boolean).join('\n');el('grid-cell-origin'+lp).title=text;el('grid-cell-origin'+lp).setAttribute('aria-description',text);}el('grid-cell-reliable').checked=data.reliable;el('grid-cell-error').textContent='';el('grid-cell-panel').hidden=false;document.querySelector('.corrections-layout').classList.add('editing-cell');window.correctionsMap?.resize();el('grid-cell-lp1').focus();}catch(error){el('grid-error').textContent=error.message;}}
+  el('grid-cell-close').onclick=closeCell;
+  el('grid-cell-form').addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();closeCell();}});
+  el('grid-cell-form').addEventListener('submit',e=>{e.preventDefault();if(!cellDraft)return;action(el('grid-cell-save'),'grid-cell-error',async()=>{const values={};for(const field of ['lp1','lp2']){const input=el('grid-cell-'+field),text=input.value.trim();input.removeAttribute('aria-invalid');if(text&&!Number.isFinite(Number(text.replace(',','.')))){input.setAttribute('aria-invalid','true');input.focus();throw Error('Введите числовую поправку '+field.toUpperCase()+'.');}values[field]=text?Number(text.replace(',','.')):null;}el('grid-cell-close').disabled=true;try{await api('/api/grid/cell/save',{...cellDraft,...values,reliable:el('grid-cell-reliable').checked});closeCell();await loadGrid();notice('Поправки квадрата сохранены в сценарии.');}finally{el('grid-cell-close').disabled=false;}});});
   return {init,live,opened,closed,view,filters,loadGrid,showCell,refresh:async()=>{await loadInfo();await loadGrid();}};
 })();

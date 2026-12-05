@@ -1191,3 +1191,61 @@ select{width:max-content!important;max-width:100%!important;flex:0 1 auto!import
 
 .map-display-menu>div[hidden]{display:none}
 .workspace-app:has(#measurement-view:not([hidden])) #map-view .map-display-menu{display:none}
+
+.workspace-app #measurement-view .instrument-window-header{position:relative}
+.workspace-app #measurement-view .instrument-collapse{margin-left:auto;padding:0 4px;min-height:20px;flex:none}
+.workspace-app #measurement-view .instrument-collapsed{height:auto;max-height:none;min-height:0;align-self:start;overflow:hidden}
+.workspace-app #measurement-view .instrument-collapsed>:not(.instrument-window-header){display:none!important}
+.workspace-app #measurement-view .instrument-window-header>.instrument-collapse{float:right}
+.workspace-app #measurement-view .receiver-cloud-controls[hidden]{display:none}
+
+.workspace-app #measurement-view .rns-receiver .receiver-cloud::before{content:none}
+.workspace-app #measurement-view .rns-receiver .receiver-cloud>.map-sidebar-tabs{grid-area:title;display:flex;align-items:center;margin-bottom:3px}
+.workspace-app #measurement-view .rns-receiver .receiver-cloud>.map-sidebar-tabs>button[hidden]{display:none}
+.workspace-app .map-data-strip #map-cursor{display:inline-block;cursor:pointer}
+
+.workspace-app #measurement-view .receiver.instrument-collapsed{aspect-ratio:auto;min-height:0;height:auto;max-height:none;padding-bottom:8px}
+.workspace-app #measurement-view .instrument-window-header{cursor:pointer}
+.ship-source-priority{display:flex;gap:5px;flex-wrap:wrap}
+#settings-dialog .ship-source-chip{display:inline-flex;align-items:center;gap:4px;padding:3px 6px;margin:0;border:1px solid #aeb2b6;border-radius:3px;background:#f5f5f5;font:11px/1.4 Segoe UI,Arial,sans-serif;cursor:grab}
+#settings-dialog .ship-source-chip input{width:auto;margin:0}
+.workspace-app #measurement-view .receiver-cloud-controls .target-threshold{display:flex;align-items:center;gap:3px;min-width:0}
+.workspace-app #measurement-view .receiver-cloud-controls .target-threshold input{width:50%;min-width:35px}
+.workspace-app #measurement-view .receiver-cloud-controls .target-threshold button{white-space:nowrap;min-height:23px;margin:0;padding:1px 3px}
+.rnp-only[hidden],.rns-coordinate-stat[hidden]{display:none}
+
+:root{--grid-reliable-fill:#9dc6ec;--grid-estimated-fill:#f4bd75}
+.corrections-layout.editing-cell{grid-template-columns:280px minmax(0,1fr)}
+#grid-cell-panel{align-self:start;margin:0;padding:8px;font:11px/1.4 Segoe UI,Arial,sans-serif;max-height:100%;overflow:auto}
+#grid-cell-panel[hidden]{display:none}
+#grid-cell-panel h2{font:600 12px Segoe UI,Arial,sans-serif;margin:0 0 8px}
+#grid-cell-panel input{font:11px Segoe UI,Arial,sans-serif;min-height:23px;padding:2px 5px}
+.grid-edit-field{display:grid;grid-template-columns:65px minmax(0,1fr) 24px;align-items:center;gap:5px;margin:6px 0}
+.grid-edit-field label{font:11px Segoe UI,Arial,sans-serif;margin:0}
+#grid-cell-panel button{font:11px Segoe UI,Arial,sans-serif;min-height:23px;padding:2px 5px}
+#grid-cell-panel .dialog-actions{margin-top:5px;padding-top:5px;gap:5px}
+.workspace-app .grid-cell-label .grid-lp1,.workspace-app .grid-cell-label .grid-lp2{color:#000!important;display:block}
+@media(max-width:700px){.corrections-layout.editing-cell{grid-template-columns:210px minmax(0,1fr)}}
+
+#rns-clear-cloud[hidden]{display:none!important}
+
+#corrections-map .grid-cell-label{font-size:10px;line-height:1.35}
+#corrections-map .grid-cell-name{font-size:9px;letter-spacing:0}
+
+.grid-cell-origin{cursor:help;text-align:center;border:1px solid var(--line);border-radius:3px;line-height:21px}
+@media(max-width:1300px){.workspace-app #measurement-view .receiver-cloud{grid-template-columns:minmax(0,1fr);grid-template-areas:'title' 'controls' 'stats' 'radar'}.workspace-app #measurement-view .receiver-cloud-controls>div,.workspace-app #measurement-view .receiver-cloud-controls>div:first-child{grid-template-columns:55px minmax(0,1fr)}}
+
+.corrections-layout,.corrections-layout.editing-cell{grid-template-columns:280px minmax(0,1fr)}
+#grid-sidebar{align-self:start;max-height:100%;overflow:auto;margin:0;padding:7px;font:400 11px/1.4 Segoe UI,Arial,sans-serif}
+#grid-file{position:static;display:flex;flex-wrap:wrap;gap:5px;padding:0;background:transparent;border:0;box-shadow:none;width:auto}
+#grid-sidebar h2{width:100%;font:600 12px Segoe UI,Arial,sans-serif;margin:0 0 5px}
+#grid-file select{width:100%;min-width:0}#grid-file button,#grid-file .file-button{font:11px Segoe UI,Arial,sans-serif;min-height:23px;padding:2px 5px}
+#grid-cell-panel{padding:8px 0 0;border-top:1px solid #b5b9bd;margin-top:8px;overflow:visible;max-height:none}
+.grid-legend{font-size:10px;margin:7px 0 0}.grid-key{display:inline-block;width:20px;height:12px;vertical-align:middle;margin-right:5px;border:1px solid #185b91}.grid-key.reliable{background:#9dc6ec}.grid-key.estimated{border-color:#965600;background:repeating-linear-gradient(135deg,#f4bd75 0 4px,#965600 4px 5px,#f4bd75 5px 8px)}
+
+#grid-delay-info{width:100%;margin:2px 0;font-size:10px}
+
+/* Same floating, content-sized sidebar as the geodesic task. */
+.corrections-layout,.corrections-layout.editing-cell{display:block;position:relative}
+.corrections-map-frame{position:absolute;inset:0}
+#grid-sidebar{position:absolute;z-index:600;top:6px;left:6px;width:280px;height:auto;max-height:calc(100% - 36px)}

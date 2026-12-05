@@ -6,6 +6,9 @@ window.MapDisplay=(()=>{
  const state=Object.fromEntries(keys.map(key=>[key,localStorage.getItem(storage(key))!=='false']));
  let labelState={checked:false,mixed:false,disabled:true},following=localStorage.getItem('map-follow-ship')!=='false',applying=false,ready=false,sequence=0,lastPosition='';
  const subscribers=new Set(),followControls=new Set(),specificControls=new Map();
+ const roles=['gnss','rns','rns2'];
+ function shipSources(){let saved;try{saved=JSON.parse(localStorage.getItem('map-ship-sources'));}catch{}if(Array.isArray(saved)){const seen=new Set();const result=saved.filter(p=>p&&roles.includes(p.role)&&!seen.has(p.role)&&seen.add(p.role)).map(p=>({role:p.role,enabled:p.enabled!==false}));return result.concat(roles.filter(role=>!seen.has(role)).map(role=>({role,enabled:false})));}const legacy=localStorage.getItem('map-position-source')||'auto',order=legacy==='auto'?roles:legacy==='rns-model'?['rns']:legacy.split('+').filter(role=>roles.includes(role));return [...order,...roles.filter(role=>!order.includes(role))].map(role=>({role,enabled:order.includes(role)}));}
+ function setShipSources(items){if(!Array.isArray(items)||items.length!==3||new Set(items.map(p=>p.role)).size!==3||items.some(p=>!roles.includes(p.role)))throw Error('Некорректный порядок приборов.');localStorage.setItem('map-ship-sources',JSON.stringify(items.map(p=>({role:p.role,enabled:!!p.enabled}))));window.dispatchEvent(new Event('ship-sources-changed'));}
  function publish(key='init'){applying=true;try{for(const update of subscribers)update(key);}finally{applying=false;}}
  function set(key,value){if(key==='labels'){window.navigationUI?.setTrackLabels(value).catch(error=>{window.notice?.(error.message,true);publish();});return;}if(!keys.includes(key)||state[key]===!!value)return;state[key]=!!value;localStorage.setItem(storage(key),String(!!value));if(key==='rns')localStorage.setItem('map-show-baselines',String(!!value));publish(key);}
  function labels(paths){const count=paths.filter(path=>path.show_label===true).length;const next={checked:paths.length>0&&count===paths.length,mixed:count>0&&count<paths.length,disabled:!paths.length};if(JSON.stringify(next)===JSON.stringify(labelState))return;labelState=next;publish('labels');}
@@ -29,5 +32,5 @@ window.MapDisplay=(()=>{
  }
  function start(){ready=true;window.navigationUI?.setFollowing(following);for(const checkbox of followControls)checkbox.checked=following;tick();setInterval(tick,500);}
  window.addEventListener?.('storage',event=>{if(specificControls.has(event.key)){for(const control of specificControls.get(event.key))if(control.checked!==(event.newValue!=='false')){control.checked=event.newValue!=='false';control.dispatchEvent(new control.ownerDocument.defaultView.Event('change'));}return;}if(event.key==='map-follow-ship'){follow(event.newValue!=='false');return;}const key=event.key==='map-show-baselines'?'rns':keys.find(key=>storage(key)===event.key);if(key)set(key,event.newValue!=='false');});
- return {mount,bindFollow,set,labels,follow,start,get:key=>state[key],get following(){return following},get applying(){return applying},get ready(){return ready}};
+ return {shipSources,setShipSources,mount,bindFollow,set,labels,follow,start,get:key=>state[key],get following(){return following},get applying(){return applying},get ready(){return ready}};
 })();

@@ -1,12 +1,17 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-const context={window:{}};vm.runInNewContext(fs.readFileSync('web/chart-base.js','utf8'),context);
-test('Ctrl-wheel changes map zoom by one tenth around the pointer',()=>{
- let handler,removed,zoom=8,position;const container={addEventListener(type,fn,options){assert.equal(type,'wheel');assert.equal(options.capture,true);handler=fn;},removeEventListener(type,fn){removed=fn;}};
- const map={options:{},getContainer:()=>container,scrollWheelZoom:{enable(){}},getZoom:()=>zoom,mouseEventToContainerPoint:()=>({x:12,y:34}),setZoomAround(point,value){position=point;zoom=value;}};
- const control=context.window.OfflineChart.smoothZoom(map);assert.equal(map.options.zoomSnap,.1);
- const event=(ctrl,deltaY)=>({ctrlKey:ctrl,deltaY,preventDefault(){this.prevented=true},stopPropagation(){this.stopped=true}});
- const normal=event(false,-100);handler(normal);assert.equal(zoom,8);assert.equal(normal.prevented,undefined);
- const up=event(true,-100);handler(up);assert.equal(zoom,8.1);assert(up.prevented&&up.stopped);assert.equal(position.x,12);
- handler(event(true,100));assert.equal(zoom,8);control.cancel();assert.equal(removed,handler);
+test('physical Ctrl-wheel zooms UI; trackpad pinch zooms map; typing stays intact',()=>{
+ const handlers={},opened=[];const window={location:{search:'?desktop=1'},open:url=>opened.push(url)};window.parent=window;
+ const context={window,document:{addEventListener:(type,fn)=>handlers[type]=fn}};vm.runInNewContext(fs.readFileSync('web/chart-base.js','utf8'),context);
+ const event=extra=>({target:{closest:()=>false},preventDefault(){this.prevented=true;},stopImmediatePropagation(){this.stopped=true;},...extra});
+ const plain=event({ctrlKey:false,deltaY:-100});handlers.wheel(plain);assert(!plain.prevented);
+ let mapZoom=8;const map={getZoom:()=>mapZoom,setZoomAround:(p,z)=>mapZoom=z,mouseEventToContainerPoint:()=>({x:1,y:2})};const pinch=event({ctrlKey:true,deltaY:-10,target:{closest:()=>({offlineChartMap:map})}});handlers.wheel(pinch);assert.equal(opened.length,0);assert.equal(mapZoom,8.1);
+ handlers.keydown(event({key:'Control',code:'ControlLeft',ctrlKey:true}));
+ const up=event({ctrlKey:true,deltaY:-100});handlers.wheel(up);assert(up.prevented&&up.stopped);assert.equal(opened.pop(),'rns-window:zoom-in');
+ handlers.keydown(event({ctrlKey:true,code:'Minus'}));assert.equal(opened.pop(),'rns-window:zoom-out');
+ handlers.keydown(event({ctrlKey:true,code:'Digit0'}));assert.equal(opened.pop(),'rns-window:zoom-reset');
+ const typed=event({code:'Minus',target:{closest:()=>true}});handlers.keydown(typed);assert(!typed.prevented);assert.equal(opened.length,0);
+ handlers.keyup(event({key:'Control',code:'ControlLeft'}));assert.equal(window.physicalControlDown,false);
+ const ordinary=event({code:'Equal'});handlers.keydown(ordinary);assert(!ordinary.prevented);
+ const chart={options:{},scrollWheelZoom:{enable(){}},getContainer:()=>({})};context.window.OfflineChart.smoothZoom(chart);assert.equal(chart.options.zoomSnap,.1);
 });

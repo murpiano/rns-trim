@@ -38,6 +38,20 @@ class RnsSystemsTest(unittest.TestCase):
             self.assertEqual(len(app.api('/api/rns-systems')['systems']),1)
             app.close()
 
+    def test_model_operations_require_selected_rns(self):
+        with TemporaryDirectory() as folder:
+            app=Application(Path(folder));app.open_work(app.works.create({'name':'Без РНС'})['id'])
+            for path,data in [('/api/logger/start',{}),('/api/record/start',{}),('/api/emulator/prepare',{}),('/api/grid/mode',{'mode':'calculate'})]:
+                with self.subTest(path=path),self.assertRaisesRegex(ValueError,'Выберите текущую РНС'):
+                    app.api(path,data)
+            self.assertIsNone(app.api('/api/state')['active_rns_id'])
+            model=copy.deepcopy(app.model())
+            selected=app.api('/api/rns-systems/save',{'model':model})['id']
+            self.assertEqual(app.api('/api/state')['active_rns_id'],selected)
+            app.api('/api/rns-systems/delete',{'id':selected})
+            with self.assertRaisesRegex(ValueError,'Выберите текущую РНС'):app.require_rns()
+            app.close()
+
     def test_legacy_current_system_remains_available(self):
         with TemporaryDirectory() as folder:
             app=Application(Path(folder));app.open_work(app.works.create({'name':'Сценарий'})['id'])
