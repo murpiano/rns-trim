@@ -424,11 +424,13 @@ class Application:
             from .grid_editor import sea_mask
             mask=sea_mask(str(ROOT/'web'/'world-land-10m.geojson'))
             cells=self.workflow.cells();layer=self.workflow.edit_layer();result=[]
-            for key in grid.window(lat,lon,half):
+            table_selected=self.workflow.table() is not None
+            keys=[cell['cell'] for cell in cells] if table_selected else grid.window(lat,lon,half)
+            for key in keys:
                 centre=grid.centre(key)
-                if SK42_GEODESIC.Inverse(self.work['lat'],self.work['lon'],*centre)['s12']>grid.radius+grid.span(key)/2:continue
+                if not table_selected and SK42_GEODESIC.Inverse(self.work['lat'],self.work['lon'],*centre)['s12']>grid.radius+grid.span(key)/2:continue
                 polygon=[[p['lat'],p['lon']] for p in (coords.convert(*v) for v in grid.polygon(key))]
-                if not mask.has_water(min(p[1] for p in polygon),min(p[0] for p in polygon),max(p[1] for p in polygon),max(p[0] for p in polygon)):continue
+                if not table_selected and not mask.has_water(min(p[1] for p in polygon),min(p[0] for p in polygon),max(p[1] for p in polygon),max(p[0] for p in polygon)):continue
                 preview=self.workflow.cell_preview(key,cells=cells,layer=layer)
                 if all(value is None for value in preview['values'].values()):continue
                 result.append(preview|{'polygon':polygon})

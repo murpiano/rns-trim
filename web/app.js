@@ -69,6 +69,24 @@ async function applySharedMapView(view,revision){
   mapViewPending=false;
 }
 window.syncMapFrameReady=view=>{if(document.querySelector('.tabs [data-view].active')?.dataset.view===view)applySharedMapView(view,mapViewRevision);};
+// Move the existing controls so their state and handlers stay shared with the map.
+let instrumentMapControls=null;
+function moveInstrumentMapControls(instruments){
+ if(!document.querySelector('#navigation-map .leaflet-control-zoom')&&!instrumentMapControls)return;
+ if(!instrumentMapControls){
+  const dock=document.createElement('div');dock.className='instrument-map-controls';
+  const controls=document.querySelector('.measurement-controls');controls.after(dock);
+  const place=()=>{dock.style.top=(controls.offsetTop+controls.offsetHeight+8)+'px';dock.style.left=controls.offsetLeft+'px';dock.style.width=Math.min(166,controls.offsetWidth)+'px';};
+  new ResizeObserver(place).observe(controls);window.addEventListener('resize',place);
+
+  const nodes=[document.querySelector('#map-view .map-floating-tools'),document.querySelector('#map-view .map-display-menu'),document.querySelector('#navigation-map .leaflet-control-zoom')].filter(Boolean);
+  const items=nodes.map(node=>{const home=document.createComment('map control home');node.before(home);return {node,home};});
+  instrumentMapControls={dock,items,place};
+ }
+ for(const {node,home}of instrumentMapControls.items){if(instruments)instrumentMapControls.dock.append(node);else home.after(node);}
+ instrumentMapControls.dock.hidden=!instruments;
+ if(instruments)instrumentMapControls.place();
+}
 function switchView(view) {
   if(view==='calculator'&&!state.project?.active_rns_id){openSettings('rns').then(()=>$('settings-error').textContent='Выберите текущую РНС в Настройках → РНС.');return;}
   const previous=document.querySelector('.tabs [data-view].active')?.dataset.view;
@@ -77,6 +95,7 @@ function switchView(view) {
   const revision=previous!==view?++mapViewRevision:mapViewRevision;
   for(const key of ['measurement','points','map','analysis','corrections','calculator','geodesic','track-analysis'])$(key+'-view').hidden=view!==key;
   const chart=$('navigation-map'),frame=document.querySelector('#map-view .map-frame');if(view==='measurement')$('measurement-view').prepend(chart);else if(chart.parentElement!==frame)frame.insertBefore(chart,frame.querySelector('.map-info-widgets,.map-toolbar'));
+  moveInstrumentMapControls(view==='measurement');
   const widgets=document.querySelector('.map-info-widgets');if(widgets)(['calculator','geodesic','measurement'].includes(view)?$(view+'-view'):document.querySelector('#map-view .map-frame')).append(widgets);
   $('emulator-view').hidden=true;
   document.body.classList.toggle('map-mode',view==='map');
@@ -451,8 +470,47 @@ for(const role of ['gnss','rns']){const field=$(role+'-outlier-threshold'),wrap=
 $('rns-cloud-coordinates').onclick=()=>setRnpMode(false);$('rns-cloud-rnp').onclick=()=>setRnpMode(true);rnpTabs.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();setRnpMode(!rnpMode);$(rnpMode?'rns-cloud-rnp':'rns-cloud-coordinates').focus();}});
 
 $('rns-display-source').addEventListener('change',()=>{state.cloudAfter=0;applyInstrumentProfile();renderLive(state.live);});
+'use strict';
+// Raw port LPs are unaffected by receiver corrections: recommendations are totals.
+function createLpAdvice(){
+ let context='',rows={rns:[],rns2:[]},seen={};
+ return {update(live,model,now=Date.now()){
+  const key=JSON.stringify([live.work?.id,live.file,live.ports,model]);
+  if(key!==context||!live.running){context=key;rows={rns:[],rns2:[]};seen={};}
+  const tolerance=live.tolerance||2,fix=live.gnss?.fix;
+  for(const role of ['rns','rns2']){
+   rows[role]=rows[role].filter(r=>now-r.time<60000);
+   const receiver=live[role]||{},stamp=receiver.sample_received;
+   if(!live.running||!fix||!Number.isFinite(stamp)||seen[role]===stamp||receiver.lp_age==null||receiver.lp_age>tolerance||live.gnss.fix_age==null||live.gnss.fix_age>tolerance||Math.abs(receiver.lp_age-live.gnss.fix_age)>tolerance)continue;
+   if(![fix.ref1,fix.ref2,receiver.lp1,receiver.lp2].every(Number.isFinite))continue;
+   seen[role]=stamp;
+   const raw1=fix.ref1-receiver.lp1,raw2=fix.ref2-receiver.lp2,lane=role==='rns'&&raw1< -6.4&&Math.abs(raw1+12.8)<Math.abs(raw1)?12.8:0;
+   rows[role].push({time:now-receiver.lp_age*1000,raw1,raw2,lane});
+  }
+  return Object.fromEntries(['rns','rns2'].map(role=>{const samples=rows[role],n=samples.length,average=field=>n?samples.reduce((sum,r)=>sum+r[field],0)/n:null;return [role,{count:n,seconds:n?Math.min(60,(now-samples[0].time)/1000):0,lp1:average('raw1'),lp2:average('raw2'),lane:samples.some(r=>r.lane),normalized1:n?samples.reduce((s,r)=>s+r.raw1+r.lane,0)/n:null,fresh:!!(live.running&&fix&&live[role]?.lp_age!=null&&live[role].lp_age<=tolerance&&live.gnss.fix_age<=tolerance)}];}));
+ }};
+}
+if(typeof window!=='undefined'){
+ const advice=createLpAdvice(),panel=document.createElement('section');panel.className='lp-advice';panel.innerHTML='<h3>Поправки в приборы</h3><p class="hint">Дельта = эталон ГНСС − ЛП · мкс</p><div id="lp-advice-rns"></div><div id="lp-advice-rns2"></div>';
+ document.querySelector('.measurement-delta').append(panel);
+ window.renderLpAdvice=live=>{
+  const result=advice.update(live,state.project?.model);
+  for(const [role,label]of [['rns','Старый Квиток'],['rns2','Новый Квиток']]){
+   const r=result[role],node=document.getElementById('lp-advice-'+role),fmt=v=>format(Math.abs(v)<.005?0:v,true,2);
+   node.replaceChildren();const title=document.createElement('strong');title.textContent=label;node.append(title);
+   if(!r.count||!r.fresh){const text=document.createElement('p');text.textContent='Нет свежих согласованных данных';node.append(text);continue;}
+   for(const [lp,value]of [[1,role==='rns'?r.normalized1:r.lp1],[2,r.lp2]]){
+    const delta=document.createElement('p');delta.textContent='Δ ЛП'+lp+': '+fmt(value)+(role==='rns'&&lp===1&&r.lane?' (12,8)':'');node.append(delta);
+   }
+   const recommendation=document.createElement('p'),bold=document.createElement('strong');
+   bold.textContent='Ввести: ЛП1 '+fmt(r.lp1)+' · ЛП2 '+fmt(r.lp2);recommendation.append(bold);node.append(recommendation);
+  }
+ };
+
+}
+
 function renderLive(live){
-  state.live=live;renderShipSources();renderMeasurementPanels(live);const sat=live.gnss||{},satelliteSystems=live.running?sat.satellite_systems||{}:{},satelliteList=Object.entries(satelliteSystems).filter(([,count])=>Number.isInteger(count)).map(([name,count])=>name+': '+count);satelliteInfo.hidden=!satelliteList.length;satelliteInfo.textContent=satelliteList.join(' · ');satelliteInfo.title='Видимые спутники по данным GSV';updateInstrumentControls();if(live.running&&!live.crs){$('live-errors').textContent='Текущая запись продолжается в прежней системе координат. СК-42 будет применена после остановки записи и перезапуска.';window.workflowUI?.live(live);return;}window.navigationUI?.live(live);$('pair-error').textContent='';const pair=live.last_pair;
+  state.live=live;window.renderLpAdvice?.(live);renderShipSources();renderMeasurementPanels(live);const sat=live.gnss||{},satelliteSystems=live.running?sat.satellite_systems||{}:{},satelliteList=Object.entries(satelliteSystems).filter(([,count])=>Number.isInteger(count)).map(([name,count])=>name+': '+count);satelliteInfo.hidden=!satelliteList.length;satelliteInfo.textContent=satelliteList.join(' · ');satelliteInfo.title='Видимые спутники по данным GSV';updateInstrumentControls();if(live.running&&!live.crs){$('live-errors').textContent='Текущая запись продолжается в прежней системе координат. СК-42 будет применена после остановки записи и перезапуска.';window.workflowUI?.live(live);return;}window.navigationUI?.live(live);$('pair-error').textContent='';const pair=live.last_pair;
 ['gnss','rns'].forEach(role=>{const s=live[role]||{},fresh=live.running&&s.age!=null&&s.age<3;const isEmulated=live.emulator&&(role==='gnss'?live.gnss_emulated!==false:state.rnsEmulated);$(`${role}-status`).textContent=s.error&&/Повтор подключения/.test(s.error)?'Переподключение':fresh?(role==='gnss'&&!s.fix?'Нет позиции':s.error?'Проверьте данные':isEmulated?'Эмуляция':live.demo?'Демо':'Приём данных'):'Нет данных';$(`${role}-status`).classList.toggle('connected',fresh&&!s.error);$(`${role}-count`).textContent=`${s.count||0} сообщений${role==='gnss'&&s.satellites!=null?' · спутников: '+s.satellites:''}`;$(`${role}-port`).textContent=live.running?(isEmulated?'Внутренний поток':live.demo?'Демопоток':live.ports?.[role]||'Не подключён'):'Порт не подключён';});updateEmulatorIcons();
   const emulWidget=$('emulator-widget');if(emulWidget){emulWidget.hidden=$('gnss-source').value!=='emulator';emulWidget.classList.toggle('inactive',!live.running);}
   const fix=live.running&&live.gnss?.age<3?live.gnss?.fix:null;

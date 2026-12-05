@@ -1229,8 +1229,8 @@ select{width:max-content!important;max-width:100%!important;flex:0 1 auto!import
 
 #rns-clear-cloud[hidden]{display:none!important}
 
-#corrections-map .grid-cell-label{font-size:10px;line-height:1.35}
-#corrections-map .grid-cell-name{font-size:9px;letter-spacing:0}
+#corrections-map .grid-cell-label{box-sizing:border-box;padding:3px 4px;background:#fff;color:#111;font:600 13px/17px Arial,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;text-shadow:none;border:1px solid #c5c9cc;border-radius:3px}
+#corrections-map .grid-cell-name{font:400 10px/14px Arial,"Segoe UI",sans-serif;letter-spacing:0;color:#444}
 
 .grid-cell-origin{cursor:help;text-align:center;border:1px solid var(--line);border-radius:3px;line-height:21px}
 @media(max-width:1300px){.workspace-app #measurement-view .receiver-cloud{grid-template-columns:minmax(0,1fr);grid-template-areas:'title' 'controls' 'stats' 'radar'}.workspace-app #measurement-view .receiver-cloud-controls>div,.workspace-app #measurement-view .receiver-cloud-controls>div:first-child{grid-template-columns:55px minmax(0,1fr)}}
@@ -1249,3 +1249,18 @@ select{width:max-content!important;max-width:100%!important;flex:0 1 auto!import
 .corrections-layout,.corrections-layout.editing-cell{display:block;position:relative}
 .corrections-map-frame{position:absolute;inset:0}
 #grid-sidebar{position:absolute;z-index:600;top:6px;left:6px;width:280px;height:auto;max-height:calc(100% - 36px)}
+
+.lp-advice{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.lp-advice h3{margin:0;font-size:12px}
+.lp-advice>div{padding:8px 0;border-top:1px solid var(--line)}
+.lp-advice p{margin:4px 0}.lp-advice small{color:var(--muted);font-size:10px}
+
+.workspace-app #measurement-view .instrument-map-controls{position:absolute;z-index:3;display:flex;flex-direction:column;align-items:flex-start;gap:7px;margin:0;padding:0;background:transparent;border:0;font-weight:400}
+.workspace-app #measurement-view .instrument-map-controls[hidden]{display:none}
+.workspace-app #measurement-view .instrument-map-controls .map-floating-tools,
+.workspace-app #measurement-view .instrument-map-controls .map-display-menu,
+.workspace-app #measurement-view .instrument-map-controls .leaflet-control-zoom{position:static;inset:auto;float:none;margin:0;transform:none}
+.workspace-app #measurement-view .instrument-map-controls .map-floating-tools{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:4px}
+.workspace-app #measurement-view .instrument-map-controls .map-display-menu{width:140px;min-width:140px;max-width:140px;box-sizing:border-box}
+
+#corrections-map .grid-cell-label .grid-lp1,#corrections-map .grid-cell-label .grid-lp2{font-weight:600}

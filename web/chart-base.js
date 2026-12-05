@@ -4,7 +4,7 @@ const active=()=>owner.document.querySelector('.tabs [data-view].active')?.datas
 const zoom=direction=>owner.open('rns-window:zoom-'+direction+'?view='+active());
 owner.interfaceZoom={activate:view=>owner.open('rns-window:zoom-view?view='+view)};
 // Chromium reports trackpad pinch as Ctrl-wheel. Every wheel gesture belongs to the map.
-document.addEventListener('wheel',e=>{if(!e.ctrlKey||!e.deltaY)return;e.preventDefault();e.stopImmediatePropagation();const map=e.target.closest?.('.leaflet-container')?.offlineChartMap;if(map){const amount=Math.max(-.5,Math.min(.5,-e.deltaY*.01));map.setZoomAround(map.mouseEventToContainerPoint(e),map.getZoom()+amount,{animate:false});}},{capture:true,passive:false});
+document.addEventListener('wheel',e=>{if(!e.deltaY)return;const map=e.target.closest?.('.leaflet-container')?.offlineChartMap;if(!map){if(e.ctrlKey){e.preventDefault();e.stopImmediatePropagation();}return;}e.preventDefault();e.stopImmediatePropagation();const pixels=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?map.getSize().y:1);const amount=Math.max(-.5,Math.min(.5,-pixels*.01));map.setZoomAround(map.mouseEventToContainerPoint(e),map.getZoom()+amount,{animate:false});},{capture:true,passive:false});
 document.addEventListener('keydown',e=>{if(owner.appShortcuts?.capturing?.()||!e.ctrlKey||e.altKey||e.metaKey||e.target.closest?.('input,textarea,select,[contenteditable=true]'))return;const direction=['Equal','NumpadAdd'].includes(e.code)?'in':['Minus','NumpadSubtract'].includes(e.code)?'out':e.code==='Digit0'?'reset':null;if(!direction)return;e.preventDefault();e.stopImmediatePropagation();zoom(direction);},true);
 })();
 /* Canonical offline chart appearance; each caller supplies data in its display datum. */
@@ -24,7 +24,7 @@ window.OfflineChart=(()=>{
  }
  /* Let Leaflet transform the canvas during zoom, then redraw once. */
  function smoothZoom(map){
-  map.options.zoomSnap=.1;map.options.zoomDelta=.5;map.options.wheelPxPerZoomLevel=120;
+  map.options.zoomSnap=0;map.options.zoomDelta=.5;map.options.wheelPxPerZoomLevel=120;
   map.scrollWheelZoom.enable();
   const container=map.getContainer();container.offlineChartMap=map;
   return {cancel(){}};
