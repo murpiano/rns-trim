@@ -6,6 +6,27 @@ window.scenariosUI=(()=>{
   const session={get(){try{return sessionStorage.getItem(SESSION);}catch{return null;}},set(id){try{sessionStorage.setItem(SESSION,id);}catch{}}};
   const chosen=()=>!!overview.current&&overview.current.id===state.project?.work?.id;
   const find=id=>overview.works.find(work=>work.id===id);
+  const portableKey=key=>/^(rns\.instrument\.|rns\.connection$|rns\.emulator\.|rns\.shortcuts$|map-|route-|point-|settings-)/.test(key);
+  function settingsSnapshot(id){
+    const values={};
+    try{for(let index=0;index<localStorage.length;index++){
+      const key=localStorage.key(index);
+      if(portableKey(key)&&!key.startsWith('rns.emulator.route.'))values[key]=localStorage.getItem(key);
+    }
+    const route=localStorage.getItem('rns.emulator.route.'+id);if(route!==null)values['rns.emulator.route']=route;
+    }catch{}return values;
+  }
+  async function saveSettings(id){await api('/api/works/client-settings',{id,settings:settingsSnapshot(id)});}
+  async function restoreSettings(id){
+    const {settings}=await api('/api/works/client-settings?id='+encodeURIComponent(id));
+    if(!Object.keys(settings).length)return false;
+    try{for(const key of Object.keys(localStorage))if(portableKey(key)&&!key.startsWith('rns.emulator.route.'))localStorage.removeItem(key);}catch{}
+    for(const [key,value] of Object.entries(settings)){
+      const target=key==='rns.emulator.route'?'rns.emulator.route.'+id:key;
+      if(target==='rns.emulator.route.'+id||portableKey(target))preferences.set(target,value);
+    }
+    return true;
+  }
   const label=(text,className='')=>{const span=document.createElement('span');span.textContent=text;span.title=text;span.className=className;return span;};
   function date(value){const time=new Date(value||NaN);return Number.isNaN(time.getTime())?'—':time.toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).replace(',','');}
   function status(id,text,failed=false){el(id).textContent=text;el(id).classList.toggle('success',!!text&&!failed);}
@@ -79,10 +100,12 @@ window.scenariosUI=(()=>{
     const work=find(selected);if(!work)return;
     return run(el('scenario-choose'),'works-error',async()=>{
       if(chosen()&&work.id===overview.current.id){close();return;}
+      if(chosen())await saveSettings(overview.current.id);
       let project;
       try{project=await api('/api/works/open',{id:work.id});}
       catch(error){apply(await api('/api/works'));throw error;}
       session.set(work.id);overview={...overview,current:project.work};
+      if(await restoreSettings(work.id)){location.reload();return;}
       if(started){const finish=started;started=null;close();finish();return;}
       await window.workflowUI.opened(project);close();
     });
@@ -98,7 +121,7 @@ window.scenariosUI=(()=>{
       el('scenario-create-dialog').close();apply(result);reveal(result.id);status('works-error',`Сценарий «${name}» создан.`);
     });
   }
-  const duplicate=()=>run(el('scenario-duplicate'),'works-error',async()=>{const result=await api('/api/works/duplicate',{id:selected});apply(result);reveal(result.id);status('works-error',`Создана копия «${find(result.id).name}».`);});
+  const duplicate=()=>run(el('scenario-duplicate'),'works-error',async()=>{if(chosen()&&selected===overview.current.id)await saveSettings(selected);const result=await api('/api/works/duplicate',{id:selected});apply(result);reveal(result.id);status('works-error',`Создана копия «${find(result.id).name}».`);});
   async function remove(){
     const work=find(selected);if(!work||busy)return;
     if(!await window.navigationUI.askConfirmation(`Удалить сценарий «${work.name}»? Его можно вернуть в списке «Показать удалённые».`))return;
@@ -106,7 +129,8 @@ window.scenariosUI=(()=>{
   }
   async function failure(response){let message='';try{message=(await response.json()).error;}catch{}return Error(message||'Не удалось выполнить запрос. Повторите действие.');}
   const exportFile=()=>run(el('scenario-export'),'works-error',async()=>{
-    const work=find(selected),response=await fetch('/api/works/export?id='+encodeURIComponent(work.id),{signal:AbortSignal.timeout(300000)});
+    const work=find(selected);if(chosen()&&work.id===overview.current.id)await saveSettings(work.id);
+    const response=await fetch('/api/works/export?id='+encodeURIComponent(work.id),{signal:AbortSignal.timeout(1800000)});
     if(!response.ok)throw await failure(response);
     const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');a.href=url;a.download=(work.name.replace(/[\\/:*?"<>|]+/g,'_').trim()||'Сценарий')+'.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
     status('works-error',`Файл сценария «${work.name}» подготовлен.`);
@@ -115,8 +139,8 @@ window.scenariosUI=(()=>{
     const input=el('scenario-import-file'),file=input.files[0];input.value='';if(!file)return;
     run(el('scenario-import'),'works-error',async()=>{
       if(!file.size)throw Error('Файл сценария пуст.');
-      if(file.size>200*1024*1024)throw Error('Файл сценария должен быть не больше 200 МБ.');
-      const response=await fetch('/api/works/import?name='+encodeURIComponent(file.name.replace(/\.[^.]+$/,'').slice(0,80)),{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file,signal:AbortSignal.timeout(300000)});
+      if(file.size>2*1024*1024*1024)throw Error('Файл сценария должен быть не больше 2 ГБ.');
+      const response=await fetch('/api/works/import?name='+encodeURIComponent(file.name.replace(/\.[^.]+$/,'').slice(0,80)),{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file,signal:AbortSignal.timeout(1800000)});
       if(!response.ok)throw await failure(response);
       const result=await response.json();apply(result);reveal(result.id);status('works-error',`Сценарий «${find(result.id).name}» импортирован.`);
     });

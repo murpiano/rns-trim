@@ -14,8 +14,8 @@ from .geometry import validate_model
 from .navworkspace import validate as validate_navigation
 
 FORMAT = 'calibration-rns-scenario-v1'
-MAX_FILE = 200*1024**2
-MAX_UNPACKED = 1024**3
+MAX_FILE = 2*1024**3
+MAX_UNPACKED = 4*1024**3
 MAX_MEMBERS = 5000
 BROKEN = 'Файл сценария повреждён или имеет неверный формат.'
 
@@ -37,11 +37,16 @@ TABLES = {
     'track_messages': ('id INTEGER PRIMARY KEY, recording TEXT NOT NULL, body TEXT NOT NULL', ('id', 'recording', 'body')),
     'phases': ('id INTEGER PRIMARY KEY, body TEXT NOT NULL', ('id', 'body')),
     'grid_cells': ('cell TEXT, phase INTEGER, body TEXT NOT NULL, PRIMARY KEY(cell,phase)', ('cell', 'phase', 'body')),
+    'grid_tables': ('id TEXT PRIMARY KEY, body TEXT NOT NULL', ('id', 'body')),
     'work_options': ('key TEXT PRIMARY KEY, body TEXT NOT NULL', ('key', 'body')),
     'processing': ('key TEXT PRIMARY KEY, body TEXT NOT NULL', ('key', 'body')),
 }
 CAPTURE_NAME = re.compile(r'[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}\.jsonl')
 CSV_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,150}\.csv')
+
+
+CLIENT_SETTINGS = 'client-settings.json'
+MAX_CLIENT_SETTINGS = 10*1024**2
 
 
 def _reject(value):
@@ -110,15 +115,25 @@ def copy(source, target, portable=False, trusted=True):
                 raise ValueError(BROKEN)
             document = validate_navigation(document) | {'revision': 1}
         (target/'navigation.json').write_text(_dumps(document), encoding='utf-8')
+    settings = source/CLIENT_SETTINGS
+    if settings.exists():
+        if settings.stat().st_size>MAX_CLIENT_SETTINGS:
+            raise ValueError(BROKEN)
+        value = _parse(settings.read_text(encoding='utf-8'))
+        if len(value)>200 or not all(isinstance(k, str) and isinstance(v, str) and len(k) <= 100 for k, v in value.items()):
+            raise ValueError(BROKEN)
+        (target/CLIENT_SETTINGS).write_text(_dumps(value), encoding='utf-8')
 
 
 def _row(name, row, source, target, portable, trusted):
     if not trusted:
-        body = _parse(row['body'])
+        body = json.loads(row['body'], parse_constant=_reject) if name == 'work_options' else _parse(row['body'])
         if name == 'phases':
             body['id'] = row['id']
-        if name == 'settings':
+        if name == 'settings' and row['id'] == 1:
             validate_model(body)
+        if name == 'settings' and row['id'] == 3 and (set(body) != {'id'} or body['id'] is not None and (not isinstance(body['id'], str) or len(body['id']) > 100)):
+            raise ValueError(BROKEN)
         row['body'] = _dumps(body)
     if name == 'work_options' and row['key'] == 'logs' and portable:
         return None
@@ -136,6 +151,10 @@ def _row(name, row, source, target, portable, trusted):
         body['filename'] = filename
         if original.is_file():
             shutil.copyfile(original, target/'recordings'/filename)
+        elif trusted:
+            raise ValueError(f'Файл записи «{filename}» отсутствует. Экспорт сценария прерван.')
+        else:
+            raise ValueError(BROKEN)
         row['body'] = _dumps(body)
     return row
 
@@ -145,7 +164,7 @@ def export(work, source):
     with TemporaryDirectory() as folder:
         root = Path(folder)
         copy(source, root, portable=True)
-        manifest = {'format': FORMAT} | {k: work[k] for k in ('name', 'description', 'area', 'lat', 'lon', 'radius', 'lat_step', 'lon_step', 'crs', 'created') if k in work}
+        manifest = {'format': FORMAT} | {k: work[k] for k in ('name', 'description', 'area', 'lat', 'lon', 'radius', 'lat_step', 'lon_step', 'crs', 'created', 'centre_history') if k in work}
         output = io.BytesIO()
         with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as archive:
             archive.writestr('scenario.json', _dumps(manifest))
@@ -172,7 +191,7 @@ def unpack(file, target):
                 path = PurePosixPath(member.filename)
                 recording = len(path.parts) == 2 and path.parts[0] == 'recordings' and CSV_NAME.fullmatch(path.parts[1])
                 capture = len(path.parts) == 2 and path.parts[0] == 'captures' and CAPTURE_NAME.fullmatch(path.parts[1])
-                if member.filename not in ('scenario.json', 'project.sqlite3', 'navigation.json') and not recording and not capture:
+                if member.filename not in ('scenario.json', 'project.sqlite3', 'navigation.json', CLIENT_SETTINGS) and not recording and not capture:
                     raise ValueError(BROKEN)
                 destination = root.joinpath(*path.parts)
                 destination.parent.mkdir(exist_ok=True)
@@ -185,5 +204,5 @@ def unpack(file, target):
             return manifest
     except ScenarioFileError:
         raise
-    except (ValueError, zipfile.BadZipFile, zlib.error, sqlite3.Error, KeyError, TypeError, AttributeError, RecursionError, RuntimeError, EOFError) as error:
+    except (ValueError, UnicodeError, zipfile.BadZipFile, zlib.error, sqlite3.Error, KeyError, TypeError, AttributeError, RecursionError, RuntimeError, EOFError) as error:
         raise ScenarioFileError(BROKEN) from error

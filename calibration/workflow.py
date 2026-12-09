@@ -137,6 +137,13 @@ class Works:
     def export(self, key):
         work=self.get(key)
         return work,scenarios.export(work,self.directory(key))
+    def client_settings(self, key, values=None):
+        path=self.directory(key)/scenarios.CLIENT_SETTINGS
+        if values is not None:
+            if not isinstance(values, dict) or len(values)>200 or any(not isinstance(k,str) or not isinstance(v,str) or len(k)>100 for k,v in values.items()) or len(dumps(values).encode('utf-8'))>scenarios.MAX_CLIENT_SETTINGS:
+                raise ValueError('Некорректные настройки сценария.')
+            path.write_text(dumps(values),encoding='utf-8')
+        return json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
     def import_file(self, file, name=''):
         new=uuid.uuid4().hex;target=self.root/'works'/new
         try:
@@ -148,6 +155,7 @@ class Works:
             title=str(manifest.get('name') or name).strip()[:80].strip() or 'Импортированный сценарий'
             body={'id':new,'name':self.free_name(title),'description':str(manifest.get('description',''))[:2000],'area':str(manifest.get('area',''))[:150],'lat':lat,'lon':lon,'radius':radius,'lat_step':steps[0],'lon_step':steps[1],'created':now(),'order':self.next_order()}
             if manifest.get('crs')=='EPSG:4284':body['crs']='EPSG:4284'
+            if isinstance(manifest.get('centre_history'),list):body['centre_history']=manifest['centre_history']
             return self.insert(body)
         except BaseException:
             shutil.rmtree(target,ignore_errors=True);raise

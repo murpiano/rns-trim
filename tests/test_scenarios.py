@@ -166,19 +166,49 @@ class ScenarioTests(unittest.TestCase):
         imported = self.app.works.import_file(io.BytesIO(data))
         self.assertEqual(imported['description'], 'Важные сведения')
 
+    def test_export_rejects_missing_recording_instead_of_omitting_it(self):
+        key, recording = self.filled()
+        self.app.workflow.file_path(recording).unlink()
+        with self.assertRaisesRegex(ValueError, 'Файл записи'):
+            self.app.works.export(key)
+
+    def test_client_settings_api_is_scenario_scoped(self):
+        first, second = self.create('Первый'), self.create('Второй')
+        self.app.api('/api/works/client-settings', {'id':first,'settings':{'rns.instrument.rns.name':'Старый'}})
+        self.assertEqual(self.app.api('/api/works/client-settings', query={'id':[first]})['settings'], {'rns.instrument.rns.name':'Старый'})
+        self.assertEqual(self.app.api('/api/works/client-settings', query={'id':[second]})['settings'], {})
+
+    def test_active_rns_selection_is_preserved(self):
+        key, _ = self.filled()
+        with self.app.workflow.db() as db:
+            db.execute('INSERT INTO settings VALUES(3,?)', (json.dumps({'id':'system1'}),))
+            db.execute('INSERT INTO rns_systems VALUES(?,?)', ('system1', json.dumps(DEFAULT_MODEL)))
+        imported = self.app.works.import_file(io.BytesIO(self.app.works.export(key)[1]))
+        self.app.api('/api/works/open', {'id': imported['id']})
+        self.assertEqual(self.app.active_rns_id(), 'system1')
+
     def test_export_and_import_keep_the_content(self):
         key, recording = self.filled()
+        self.app.works.client_settings(key, {'rns.connection':'{"tolerance":2}', 'rns.instrument.rns.name':'Квиток', 'rns.emulator.route':'[{"lat":60,"lon":27}]'})
+        self.app.works.save(self.app.works.get(key)|{'centre_history':[{'lat':58,'lon':26,'last_phase':1}]})
         with self.app.workflow.db() as db: db.execute('INSERT INTO work_options VALUES(?,?)', ('logs', json.dumps({'folder': str(self.root), 'name': ''})))
         with self.app.workflow.db() as db: db.execute('INSERT INTO rns_systems VALUES(?,?)', ('system1', json.dumps(DEFAULT_MODEL)))
+        table={'id':'table1','name':'Балтика','file':'corrections.xlsx','delay1':5.5,'delay2':9.8,'imported':'2026-01-01T00:00:00Z','cells':[{'cell':'5730N02000E','lp1':1.2,'lp2':2.3}]}
+        with self.app.workflow.db() as db:
+            db.execute('INSERT INTO grid_tables VALUES(?,?)',('table1',json.dumps(table)))
+            db.execute('INSERT INTO work_options VALUES(?,?)',('grid_table',json.dumps('table1')))
         captures = self.app.data/'captures'; captures.mkdir(exist_ok=True)
         (captures/'20260101T010101Z-1234abcd.jsonl').write_text('capture data', encoding='utf-8')
         work, body = self.app.works.export(key)
         with zipfile.ZipFile(io.BytesIO(body)) as archive:
-            self.assertEqual(sorted(archive.namelist()), ['captures/20260101T010101Z-1234abcd.jsonl', 'navigation.json', 'project.sqlite3', 'recordings/'+recording['filename'], 'scenario.json'])
+            self.assertEqual(sorted(archive.namelist()), ['captures/20260101T010101Z-1234abcd.jsonl', 'client-settings.json', 'navigation.json', 'project.sqlite3', 'recordings/'+recording['filename'], 'scenario.json'])
             self.assertNotIn(str(self.root).encode(), b''.join(archive.read(n) for n in archive.namelist()))
         with TemporaryDirectory() as folder:
             other = Application(Path(folder)); imported = other.works.import_file(io.BytesIO(body))
             self.assertEqual(imported['name'], 'Исходный'); other.api('/api/works/open', {'id': imported['id']})
+            self.assertEqual(imported['centre_history'], [{'lat':58,'lon':26,'last_phase':1}])
+            self.assertEqual(other.works.client_settings(imported['id'])['rns.instrument.rns.name'], 'Квиток')
+            self.assertEqual(other.works.client_settings(imported['id'])['rns.emulator.route'], '[{"lat":60,"lon":27}]')
             self.assertEqual((other.data/'captures'/'20260101T010101Z-1234abcd.jsonl').read_text(), 'capture data')
             self.assertEqual(len(other.workflow.rows()), 1); self.assertEqual(other.workflow.log_settings()['folder'], '')
             with other.workflow.db() as db:
@@ -186,6 +216,8 @@ class ScenarioTests(unittest.TestCase):
                 self.assertEqual(db.execute('SELECT COUNT(*) FROM track_messages').fetchone()[0],1)
             self.assertEqual(other.api('/api/map-workspace')['points'][0]['name'], 'Точка')
             self.assertEqual([item['id'] for item in other.api('/api/rns-systems')['systems']], ['system1'])
+            self.assertEqual(other.workflow.tables()['active'],'table1')
+            self.assertEqual(other.workflow.table()['cells'],table['cells'])
             self.assertTrue(other.workflow.file_path(other.workflow.recordings()[0]).read_bytes())
             self.assertEqual(other.works.import_file(io.BytesIO(body))['name'], 'Исходный 2')
 

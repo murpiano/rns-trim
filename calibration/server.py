@@ -25,7 +25,7 @@ from .emulator import Emulator
 
 ROOT = Path(__file__).resolve().parent.parent
 # Requests that make sense before a scenario is chosen.
-WITHOUT_WORK = {'/api/runtime', '/api/works', '/api/works/create', '/api/works/update', '/api/works/open', '/api/works/archive', '/api/works/restore', '/api/works/order', '/api/works/duplicate', '/api/live', '/api/live/stop', '/api/ports'}
+WITHOUT_WORK = {'/api/runtime', '/api/works', '/api/works/create', '/api/works/update', '/api/works/open', '/api/works/archive', '/api/works/restore', '/api/works/order', '/api/works/duplicate', '/api/works/client-settings', '/api/live', '/api/live/stop', '/api/ports'}
 NO_WORK = 'Сначала выберите сценарий.'
 
 
@@ -225,7 +225,7 @@ class Application:
 
     def api(self, path, data=None, query=None):
         query = query or {}
-        readable = {'/api/runtime', '/api/map-workspace', '/api/state', '/api/files', '/api/point', '/api/export', '/api/ports', '/api/live', '/api/live/config', '/api/navigation', '/api/works', '/api/workflow', '/api/readings', '/api/track/rows', '/api/grid', '/api/grid/fit', '/api/grid/tables', '/api/recordings', '/api/log/settings', '/api/emulator', '/api/rns-systems'} | processing.READABLE
+        readable = {'/api/runtime', '/api/map-workspace', '/api/state', '/api/files', '/api/point', '/api/export', '/api/ports', '/api/live', '/api/live/config', '/api/navigation', '/api/works', '/api/works/client-settings', '/api/workflow', '/api/readings', '/api/track/rows', '/api/grid', '/api/grid/fit', '/api/grid/tables', '/api/recordings', '/api/log/settings', '/api/emulator', '/api/rns-systems'} | processing.READABLE
         if data is None and path not in readable:
             raise ValueError('Для этой операции нужен POST-запрос.')
         if self.work is None and path not in WITHOUT_WORK:
@@ -236,6 +236,9 @@ class Application:
             return {'api_version':2,'storage':str(self.storage.resolve())}
         if path == '/api/works':
             return self.works.overview(self.work)
+        if path == '/api/works/client-settings':
+            key=str(data.get('id') if data is not None else query.get('id',[''])[0])
+            return {'settings':self.works.client_settings(key,data.get('settings') if data is not None else None)}
         if path == '/api/works/create':
             key=self.works.create(data)['id']
             return self.works.overview(self.work)|{'id':key}

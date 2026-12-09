@@ -484,7 +484,7 @@ function createLpAdvice(){
    if(!live.running||!fix||!Number.isFinite(stamp)||seen[role]===stamp||receiver.lp_age==null||receiver.lp_age>tolerance||live.gnss.fix_age==null||live.gnss.fix_age>tolerance||Math.abs(receiver.lp_age-live.gnss.fix_age)>tolerance)continue;
    if(![fix.ref1,fix.ref2,receiver.lp1,receiver.lp2].every(Number.isFinite))continue;
    seen[role]=stamp;
-   const raw1=fix.ref1-receiver.lp1,raw2=fix.ref2-receiver.lp2,lane=role==='rns'&&raw1< -6.4&&Math.abs(raw1+12.8)<Math.abs(raw1)?12.8:0;
+   const raw1=fix.ref1-receiver.lp1,raw2=fix.ref2-receiver.lp2,lane=raw1< -6.4&&Math.abs(raw1+12.8)<Math.abs(raw1)?12.8:0;
    rows[role].push({time:now-receiver.lp_age*1000,raw1,raw2,lane});
   }
   return Object.fromEntries(['rns','rns2'].map(role=>{const samples=rows[role],n=samples.length,average=field=>n?samples.reduce((sum,r)=>sum+r[field],0)/n:null;return [role,{count:n,seconds:n?Math.min(60,(now-samples[0].time)/1000):0,lp1:average('raw1'),lp2:average('raw2'),lane:samples.some(r=>r.lane),normalized1:n?samples.reduce((s,r)=>s+r.raw1+r.lane,0)/n:null,fresh:!!(live.running&&fix&&live[role]?.lp_age!=null&&live[role].lp_age<=tolerance&&live.gnss.fix_age<=tolerance)}];}));
@@ -499,8 +499,8 @@ if(typeof window!=='undefined'){
    const r=result[role],node=document.getElementById('lp-advice-'+role),fmt=v=>format(Math.abs(v)<.005?0:v,true,2);
    node.replaceChildren();const title=document.createElement('strong');title.textContent=label;node.append(title);
    if(!r.count||!r.fresh){const text=document.createElement('p');text.textContent='Нет свежих согласованных данных';node.append(text);continue;}
-   for(const [lp,value]of [[1,role==='rns'?r.normalized1:r.lp1],[2,r.lp2]]){
-    const delta=document.createElement('p');delta.textContent='Δ ЛП'+lp+': '+fmt(value)+(role==='rns'&&lp===1&&r.lane?' (12,8)':'');node.append(delta);
+   for(const [lp,value]of [[1,r.normalized1],[2,r.lp2]]){
+    const delta=document.createElement('p');delta.textContent='Δ ЛП'+lp+': '+fmt(value)+(lp===1&&r.lane?' (12,8)':'');node.append(delta);
    }
    const recommendation=document.createElement('p'),bold=document.createElement('strong');
    bold.textContent='Ввести: ЛП1 '+fmt(r.lp1)+' · ЛП2 '+fmt(r.lp2);recommendation.append(bold);node.append(recommendation);
