@@ -1,8 +1,11 @@
 # RNS-Trim
 
-RNS-Trim (Radionavigation System Trimmer) is a desktop application for comparing GNSS and radio navigation system (RNS) measurements during calibration. It combines a Python measurement backend with an Electron interface and offline maps.
+RNS-Trim helps users compare GNSS and radio navigation measurements on Windows PCs. Record routes and tracks, inspect positioning errors, and calculate regional corrections using offline maps.
 
-[Features](#what-you-can-do) · [Run locally](#run-locally) · [Project structure](#where-things-live) · [Limitations](#rough-edges)
+[![CI](https://github.com/murpiano/rns-trim/actions/workflows/ci.yml/badge.svg)](https://github.com/murpiano/rns-trim/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/badge/release-v0.1.0-blue)](https://github.com/murpiano/rns-trim/releases/tag/v0.1.0)
+
+[Download](https://github.com/murpiano/rns-trim/releases/tag/v0.1.0)&emsp;[Features](#what-you-can-do)&emsp;[Install](#install)&emsp;[Limitations](#rough-edges)
 
 ## What you can do
 
@@ -18,7 +21,19 @@ The Python backend reads instrument data and keeps recordings and scenario data 
 
 The interface displays routes, tracks, station geometry and current receiver positions on offline maps. The Windows desktop shell uses Electron and starts the local backend. The geometric factor and geodesic pages also have self-contained builds in `dist/`.
 
-## Run locally
+## Install
+
+[Download](https://github.com/murpiano/rns-trim/releases/tag/v0.1.0)
+
+### For users
+
+Use [RNS-Trim-Setup.exe](https://github.com/murpiano/rns-trim/releases/download/v0.1.0/RNS-Trim-Setup.exe) on Windows 10 or 11 (x64). The same installer works online and offline; it includes the required runtimes and maps. Checksums are provided in [SHASUMS256.txt](https://github.com/murpiano/rns-trim/releases/download/v0.1.0/SHASUMS256.txt).
+
+Close the application before installation or updates. Installation creates desktop and Start menu shortcuts for the current user. On first launch, explore the synthetic Kattegat Demo scenario, including two emulated RNS receivers and a recorded track for analysis. The initial interface uses English, a light theme and WGS-84; language and theme can be changed in Settings.
+
+To remove the application, close it and delete `%LOCALAPPDATA%\Programs\RnsCalibration` and its shortcuts. Recordings and preferences remain in `%APPDATA%\Калибровка РНС`; remove that folder only if you also want to delete your data.
+
+### For developers
 
 For the browser-based development mode, use Python 3.10 or newer and Node.js for the JavaScript checks:
 
@@ -31,17 +46,33 @@ python -m pip install -r requirements.txt
 python -m calibration.server --open
 ```
 
-The server binds to `127.0.0.1:8765` by default. Use `--port 8780` to choose another port, or omit `--open` to open the address yourself. On Windows, a separately built desktop application can be started with `start.cmd`; the source checkout does not include a ready-made Windows installer.
+The server binds to `127.0.0.1:8765` by default. Use `--port 8780` to choose another port, or omit `--open` to open the address yourself. Windows packaging uses the scripts in `tools/build_desktop.py` and `tools/build_installer.py` from WSL with Windows .NET Framework available. The runtime builder expects downloaded Electron and embedded Python archives and dependency wheels in `/tmp/calibration-desktop-downloads`; the installer is written to `dist/RNS-Trim-Setup.exe`.
 
-To run the Python and map tests:
+## Testing
+
+To run the Python and interface tests:
 
 ```bash
 python -m pip install pytest
 python -m pytest -q
-node --test tests/chart-viewport.test.cjs tests/track-hover.test.cjs
+node --test tests/*.test.cjs
 ```
 
 The Kysaro workflow in `.github/workflows/kysaro.yml` checks commit and pull request messages; it does not run the application test suite.
+
+## System access
+
+| What it touches | Why |
+|---|---|
+| Configured serial ports | Read GNSS and RNS receiver measurements while acquisition is enabled. |
+| Local application data | Store scenarios, tracks, preferences and runtime logs. |
+| Files selected by the user | Import and export routes, station configurations and analysis results. |
+| Loopback network | Connect the desktop interface to its local measurement service. |
+| Desktop and Start menu | Create application shortcuts during installation. |
+
+## Requirements
+
+Windows 10 or 11, x64, for the packaged application. Real receivers may require the appropriate USB or serial drivers. The included synthetic demo requires no receiver hardware.
 
 ## Where things live
 
@@ -60,8 +91,9 @@ Local recordings and application data are kept outside the tracked source files.
 
 ## Rough edges
 
-- The interface is currently in Russian.
-- Windows desktop packaging requires separately obtained Electron and Python build dependencies; source checkout alone is not an installer.
+- This is an early release; the demo contains fictional measurements and is not for navigation.
+- The Windows installer is unsigned and may trigger an unknown-publisher warning.
+- Packaged testing was performed on Windows 11; Windows 10 has not been tested on a physical machine.
 - The project does not yet declare a license.
 
 ---
