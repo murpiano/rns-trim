@@ -35,7 +35,7 @@ To remove the application, close it and delete `%LOCALAPPDATA%\Programs\RnsCalib
 
 ### For developers
 
-For the browser-based development mode, use Python 3.10 or newer and Node.js for the JavaScript checks:
+For the browser-based development mode, use Python 3.11 or newer and Node.js for the JavaScript checks:
 
 ```bash
 git clone https://github.com/murpiano/rns-trim.git
