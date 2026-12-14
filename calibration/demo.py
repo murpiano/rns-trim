@@ -21,6 +21,7 @@ def station_model():
     """Coastal demo triangle; route geometry is checked independently in tests."""
     model = copy.deepcopy(DEFAULT_MODEL)
     model.update(system_name='Kattegat Demo RNS', description=DESCRIPTION,
+                 station_datum='wgs84', rns_datum='wgs84', rns2_datum='wgs84',
                  station_names={'master':'Demo Varberg', 'slave1':'Demo Skagen', 'slave2':'Demo Sjaellands Odde'})
     coords = Coordinates(model)
     for key, position in zip(('master','slave1','slave2'), [(57.10,12.25),(57.72,10.60),(55.97,11.38)]):
@@ -42,7 +43,7 @@ def populate(app):
                        'symbol':'circle', 'order':i, 'visible':True, 'show_label':True,
                        'description':DESCRIPTION})
     record=app.workflow.start({'name':'Kattegat Demo Track', 'interval':60,
-                              'geometric_factor_enabled':True},model,demo=True)
+                              'geometric_factor_enabled':True, 'coordinate_datum':'wgs84'},model,demo=True)
     reference=Reference(model)
     start=datetime(2026,1,1,9,tzinfo=timezone.utc)
     legs=[SK42_GEODESIC.Inverse(a['lat'],a['lon'],b['lat'],b['lon']) for a,b in zip(points,points[1:])]
@@ -73,13 +74,13 @@ def populate(app):
     store=MapWorkspace(app.data);document=store.read()
     document.update(routes=[{'id':'demo-route','name':'Kattegat Demo Route','visible':True,'description':DESCRIPTION}],
                     points=points,paths=[{'id':'demo-track','name':'Kattegat Demo Track','session':record['id'],
-                                          'visible':True,'show_label':True,'description':DESCRIPTION}])
+                                          'visible':True,'show_label':True,'coordinate_datum':'wgs84','description':DESCRIPTION}])
     store.save(document)
     settings={'rns.instrument.gnss.name':'Demo GNSS','rns.instrument.rns.name':'Demo RNS',
               'rns.instrument.gnss.source':'emulator','rns.instrument.rns.source':'emulator',
               'rns.instrument.rns2.name':'Demo RNS 2','rns.instrument.rns2.source':'emulator','rns.emulator.selected-route':'demo-route',
               'rns.emulator.speed':'12','rns.emulator.time-scale':'50',
-              'rns.emulator.gnss-datum':'wgs84','rns.emulator.rns.datum':'sk42',
+              'rns.emulator.gnss-datum':'wgs84','rns.emulator.rns.datum':'wgs84',
               'rns.emulator.rns.quantum':'0.04','rns.emulator.rns.bias1':'-0.12',
               'rns.emulator.rns.bias2':'0.08'}
     app.works.client_settings(app.work['id'],settings)

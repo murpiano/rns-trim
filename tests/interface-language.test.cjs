@@ -1,9 +1,9 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-function load(language='en'){
+function load(language='en',saved=true){
  const root={dataset:{},style:{}},document={documentElement:root,readyState:'loading',addEventListener(){},querySelectorAll:()=>[],createTreeWalker:()=>({nextNode:()=>false})};
  const window={dispatchEvent(){}};window.parent=window;
- vm.runInNewContext(fs.readFileSync('web/preferences.js','utf8'),{window,document,localStorage:{getItem:()=>JSON.stringify({language}),setItem(){}},NodeFilter:{SHOW_ELEMENT:1,SHOW_TEXT:4},CustomEvent:class{}});
+ vm.runInNewContext(fs.readFileSync('web/preferences.js','utf8'),{window,document,localStorage:{getItem:()=>saved?JSON.stringify({language}):null,setItem(){}},NodeFilter:{SHOW_ELEMENT:1,SHOW_TEXT:4},CustomEvent:class{}});
  return window.InterfacePreferences;
 }
 test('English translates analysis labels, generated instrument columns and calculator prompts',()=>{
@@ -16,4 +16,41 @@ test('language switching restores source strings and preserves user names',()=>{
  const p=load('ru');assert.equal(p.t('Выберите трек'),'Выберите трек');
  p.apply({language:'en',theme:'light'});assert.equal(p.t('Выберите трек'),'Select a track');
  p.apply({language:'ru',theme:'light'});assert.equal(p.t('Выберите трек'),'Выберите трек');
+});
+
+test('track settings and dynamic validation messages are fully English',()=>{
+ const p=load();
+ for(const source of ['Цвет','Вид','Толщина','Сплошная','Штрих','Пунктир','Шаг записи','1 с','600 с','Строк: 361','Demo RNS ЛП, мкс','Подсвечивать подозрительные данные','Шаг записи уже записанного трека нельзя изменить.','Широта: градусы','Линия трека ГНСС на карте','Для таблицы будет выполнен пересчёт (WGS-84, градусы).','Координаты РНС не сошлись. Проверьте ЛП и настройки станций.','Остановите запись перед сменой сценария.']){
+  assert(!/[А-Яа-яЁё]/.test(p.t(source)),source);
+ }
+ assert.equal(p.t('Линия трека Мой прибор на карте'),'Track line Мой прибор on map');
+ assert.deepEqual(JSON.parse(JSON.stringify(p.get())),{language:'en',theme:'light'});
+});
+
+test('a fresh installation starts in English with a light theme',()=>{
+ const p=load(undefined,false);
+ assert.equal(p.get().language,'en');assert.equal(p.get().theme,'light');
+});
+test('parameterized backend errors translate without changing user data',()=>{
+ const p=load();
+ assert.equal(p.t('Строка 17: поправки квадрата A1 не числа.'),'Row 17: corrections for cell A1 are not numbers.');
+ assert.equal(p.t('Сценарий «Испытание» уже существует.'),'Scenario “Испытание” already exists.');
+ assert(!/[А-Яа-яЁё]/.test(p.t('Выберите систему координат РНС 2 в настройках. NMEA не определяет её автоматически.')));
+});
+
+test('message history translates event parameters and preserves object names',()=>{
+ const p=load();
+ const examples=[
+  ['Скорость воспроизведения изменена: 1×.','Playback speed changed: 1×.'],
+  ['Скорость воспроизведения изменена: 0,5×.','Playback speed changed: 0.5×.'],
+  ['Параметры эмуляции изменены: скорость 12 уз, время 50×.','Emulation settings changed: speed 12 kn, time 50×.'],
+  ['Точка «Test point» восстановлена.','Point “Test point” restored.'],
+  ['Маршрут «Мой маршрут» изменён.','Route “Мой маршрут” updated.'],
+  ['Слой создан.','Layer created.']
+ ];
+ for(const [source,expected] of examples)assert.equal(p.t(source),expected);
+ p.apply({language:'ru',theme:'light'});
+ for(const [source] of examples)assert.equal(p.t(source),source);
+ p.apply({language:'en',theme:'light'});
+ for(const [source,expected] of examples)assert.equal(p.t(source),expected);
 });

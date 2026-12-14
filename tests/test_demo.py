@@ -39,6 +39,7 @@ class DemoTests(unittest.TestCase):
                 self.assertEqual(len(doc['routes']),1)
                 self.assertEqual(len(doc['points']),5)
                 self.assertEqual(len(doc['paths']),1)
+                self.assertEqual(doc['paths'][0]['coordinate_datum'],'wgs84')
                 record=doc['paths'][0]['session']
                 analysis=app.api('/api/processing/track-analysis',{'recording':record,'model':'recorded'})
                 self.assertEqual(len(analysis['rows']),361)
@@ -48,6 +49,7 @@ class DemoTests(unittest.TestCase):
                 settings=app.works.client_settings(key)
                 self.assertEqual(settings['rns.instrument.gnss.source'],'emulator')
                 self.assertEqual(settings['rns.instrument.rns.source'],'emulator')
+                self.assertEqual(settings['rns.emulator.rns.datum'],'wgs84')
                 with app.db() as db:
                     stored=json.loads(db.execute('SELECT body FROM recordings WHERE id=?',(record,)).fetchone()[0])
                 self.assertTrue(app.workflow.file_path(stored).is_file())
