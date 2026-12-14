@@ -11,21 +11,27 @@ from .geometry import DEFAULT_MODEL, Reference, SK42_GEODESIC
 from .navworkspace import MapWorkspace
 from . import scenarios
 
-TAG = 'kattegat-demo-v1'
+TAG = 'kattegat-demo-v2'
 DESCRIPTION = 'Synthetic demonstration only. Fictional RNS stations and measurements; not for navigation.'
 ROUTE = [(57.65, 11.10), (57.35, 11.45), (57.05, 11.60), (56.75, 11.70), (56.45, 11.70)]
 
 
-def populate(app):
+def station_model():
+    """Coastal demo triangle; route geometry is checked independently in tests."""
     model = copy.deepcopy(DEFAULT_MODEL)
     model.update(system_name='Kattegat Demo RNS', description=DESCRIPTION,
-                 station_names={'master':'Demo Skagen', 'slave1':'Demo Gothenburg', 'slave2':'Demo Halmstad'})
+                 station_names={'master':'Demo Varberg', 'slave1':'Demo Skagen', 'slave2':'Demo Sjaellands Odde'})
     coords = Coordinates(model)
-    for key, position in zip(('master','slave1','slave2'), [(57.72,10.60),(57.70,11.90),(56.67,12.85)]):
+    for key, position in zip(('master','slave1','slave2'), [(57.10,12.25),(57.72,10.60),(55.97,11.38)]):
         model[key] = coords.convert(*position, inverse=True)
     for n in (1,2):
         a,b=model['master'],model['slave'+str(n)]
         model['base'+str(n)]=SK42_GEODESIC.Inverse(a['lat'],a['lon'],b['lat'],b['lon'])['s12']/model['speed']
+    return model
+
+
+def populate(app):
+    model = station_model()
     app.api('/api/rns-systems/save', {'model':model})
     coords=Coordinates(model)
     points=[]

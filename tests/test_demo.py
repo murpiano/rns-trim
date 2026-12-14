@@ -3,9 +3,27 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from calibration.server import Application
+from calibration.demo import ROUTE, station_model
+from calibration.coordinates import Coordinates
+from calibration.geometry import SK42_GEODESIC
+from calibration.workflow import geometric_factor
 
 
 class DemoTests(unittest.TestCase):
+    def test_geometry_stays_well_conditioned_along_entire_route(self):
+        model=station_model()
+        coords=Coordinates(model)
+        points=[coords.convert(*p,inverse=True) for p in ROUTE]
+        factors=[]
+        for a,b in zip(points,points[1:]):
+            leg=SK42_GEODESIC.Inverse(a['lat'],a['lon'],b['lat'],b['lon'])
+            for i in range(101):
+                point=SK42_GEODESIC.Direct(a['lat'],a['lon'],leg['azi1'],leg['s12']*i/100)
+                factor=geometric_factor(point['lat2'],point['lon2'],model)
+                self.assertIsNotNone(factor)
+                factors.append(factor)
+        self.assertLess(max(factors),1.8)
+
     def test_demo_is_isolated_reusable_and_analyzable(self):
         with TemporaryDirectory() as root:
             app=Application(Path(root))
