@@ -6,7 +6,7 @@
  const inputs=embedded?{editor:(prefix,title)=>groups[prefix].editor(prefix,title),readPosition:prefix=>groups[prefix].readPosition(prefix),setPosition:(prefix,point)=>groups[prefix].setPosition(prefix,point)}:shared;
  async function convert(point,toSk42){const state=await (await fetch('/api/state')).json(),response=await fetch('/api/map/convert',{method:'POST',headers:{'Content-Type':'application/json',...(state.work?.id?{'X-Work-Id':state.work.id}:{})},body:JSON.stringify({points:[point],...(toSk42?{direction:'to-sk42'}:{})})}),data=await response.json();if(!response.ok)throw Error(data.error||'Не удалось пересчитать координаты.');return data.points[0];}
  if(embedded)document.addEventListener('keydown',event=>window.parent.navigationUI?.widgetShortcut?.(event));
- const fmt=(v,d=3)=>new Intl.NumberFormat('ru-RU',{minimumFractionDigits:d,maximumFractionDigits:d}).format(v);
+ const fmt=(v,d=3)=>new Intl.NumberFormat(window.InterfacePreferences?.locale||'ru-RU',{minimumFractionDigits:d,maximumFractionDigits:d}).format(v);
  const signed=v=>v==null?'—':(Math.abs(v)<.0005?'0,000':(v>0?'+':'−')+fmt(Math.abs(v)))+' м';
  if(new URL(location.href).searchParams.get('embedded')==='1')document.body.classList.add('factor-embedded');
  specs.forEach(spec=>$(spec.prefix+'-editor').replaceWith(inputs.editor(spec.prefix,spec.title)));
@@ -41,6 +41,11 @@
  $('geodesic-form').addEventListener('submit',e=>{e.preventDefault();calculate();});
  $('coordinate-format').addEventListener('change',e=>{inputs.switchFormat(e.target.value);clear();$('result-announcement').textContent='Формат изменён. Поля обеих точек очищены.';});
  for(const type of ['input','change'])$('geodesic-form').addEventListener(type,e=>{if(e.target.closest('.position-editor'))clear();});
+ let pickingFirst=false;
+ const stopPicking=()=>{pickingFirst=false;$('pick-first-point').setAttribute('aria-pressed','false');$('geometry').style.cursor='';};
+ $('pick-first-point').addEventListener('click',()=>{pickingFirst=!pickingFirst;$('pick-first-point').setAttribute('aria-pressed',String(pickingFirst));$('geometry').style.cursor=pickingFirst?'crosshair':'';if(pickingFirst&&embedded)window.parent.MapDisplay?.follow(false);});
+ document.addEventListener('keydown',event=>{if(event.key==='Escape')stopPicking();});
+ map.on('click',async event=>{if(!pickingFirst)return;stopPicking();try{let point={lat:event.latlng.lat,lon:event.latlng.lng};if(embedded&&$('first-datum').value==='wgs84')point=await convert(point,false);inputs.setPosition('first',point);clear();L.circleMarker(event.latlng,{radius:6,color:'#173846',weight:2,fillColor:'white',fillOpacity:1}).addTo(layers).bindTooltip('Точка 1',{permanent:true,direction:'right'});}catch(error){$('form-error').textContent=error.message;}});
  $('use-current-position').addEventListener('click',async()=>{if(embedded){try{let point=window.parent.navigationUI?.shipPosition?.();if(!point)throw Error('Нет координат судна.');if($('first-datum').value==='sk42')point=await convert(point,true);inputs.setPosition('first',point);clear();}catch(error){$('form-error').textContent=error.message;}return;}const button=$('use-current-position');button.disabled=true;try{const response=await fetch('/api/live');if(!response.ok)throw Error('Нет связи с приложением.');const live=await response.json(),fix=live.gnss?.fix;if(!live.running||!fix||live.gnss.age>=3)throw Error('Нет свежих координат ГНСС. Дождитесь фиксации места.');inputs.setPosition('first',{lat:fix.lat,lon:fix.lon});clear();$('form-error').textContent='Точка 1: место судна по ГНСС, СК-42.';}catch(error){$('form-error').textContent=error.message;}finally{button.disabled=false;}});
  for(const [id,cls] of [['geodesic-show-line','hide-task-line'],['geodesic-show-points','hide-task-points']])$(id).addEventListener('change',()=>$('geometry').classList.toggle(cls,!$(id).checked));
  $('swap').addEventListener('click',()=>{

@@ -31,3 +31,21 @@ html body .map-control-summary:focus-visible{outline:2px solid var(--primary);ou
 .ship-symbol{width:36px;height:51px;fill:var(--primary);stroke:#fff;stroke-width:2;filter:drop-shadow(0 1px 2px #172d4077)}
 .ship-rns{fill:var(--secondary)}
 .ship-dr{fill:var(--muted);stroke-dasharray:3 2}
+
+.rns-map-tools{display:flex;flex-direction:column;gap:3px;padding:5px;margin:20px!important;background:#fff;border:1px solid #fff;border-radius:8px;box-shadow:0 3px 14px #143d5420}
+.rns-map-tools button{width:36px;height:36px;min-height:36px;display:grid;place-items:center;padding:0;border:0;border-radius:5px;background:#fff;color:#173846;font:400 25px 'Segoe UI',sans-serif;cursor:pointer}
+.rns-map-tools button svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.rns-map-tools button[aria-pressed=true]{background:#173846;color:#fff}
+.rns-map-tools button:hover{background:#e3eff0;color:#087e86}
+.rns-map-tools button:focus-visible{outline:2px solid #087e86;outline-offset:2px}
+html body .rns-chart .leaflet-top.leaflet-right{top:0;right:0;z-index:700}
+html body .rns-chart .leaflet-control-zoom{display:none}
+html body .rns-chart-frame>.map-floating-tools{display:none}
+html body .rns-layer-popup{position:absolute;top:20px!important;right:80px!important;z-index:750;max-height:calc(100% - 40px);overflow:auto}
+html body .rns-layer-popup:not([open]){display:none}
+html body .rns-chart-frame>.map-data-strip{height:24px;min-height:24px;box-sizing:border-box;padding:4px 7px;flex:none;font:10px/15px var(--mono);background:#f4f4f4;border-top:1px solid #aeb2b6;display:flex;align-items:center}
+html body .rns-chart-frame>.map-data-strip .map-cursor{margin-right:auto;order:-1}
+html body .rns-chart .leaflet-bottom.leaflet-left{left:50%;transform:translateX(-50%)}
+html body .rns-chart-frame>.map-data-strip #correction-status,
+html body .rns-chart-frame>.map-data-strip #correction-cog,
+html body .rns-chart-frame>.map-data-strip #correction-sog{display:none}

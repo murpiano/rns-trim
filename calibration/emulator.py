@@ -63,7 +63,7 @@ class Emulator:
         self.capture, self.model_getter = capture, model_getter
         self.lock = threading.RLock(); self.stop_event = threading.Event(); self.thread = None
         self.state = {'status': 'stopped', 'route': [], 'position': None, 'target_index': -1, 'progress': 0, 'elapsed': 0,
-                      'gnss_sent': 0, 'rns_sent': 0, 'error': None}
+                      'gnss_sent': 0, 'rns_sent': 0, 'rns2_sent': 0, 'error': None}
         self.route_version = 0
         self.writers = []
 
@@ -71,18 +71,19 @@ class Emulator:
         with self.lock: return json.loads(json.dumps(self.state))
 
     def _capture_config(self, config):
-        base_model=self.model_getter();model = base_model | {'gnss_datum':base_model.get('gnss_datum','wgs84') if config.get('physical_gnss') else config['gnss_datum'],'rns_datum':config['rns_datum']}
+        base_model=self.model_getter();model = base_model | {'gnss_datum':base_model.get('gnss_datum','wgs84') if config.get('physical_gnss') else config['gnss_datum'],'rns_datum':config['rns_datum'],'rns2_datum':config['rns_datum']}
         Reference(model); Coordinates(model)
-        capture_config = {'emulator': True, 'physical_gnss':bool(config.get('physical_gnss')), 'model': model, 'tolerance': number(config.get('tolerance',2)),
+        capture_config = {'emulator': True, 'physical_gnss':bool(config.get('physical_gnss')), 'rns2_emulated':bool(config.get('rns2_emulated')), 'model': model, 'tolerance': number(config.get('tolerance',2)),
                           'mapping': {'sentence':'MRRMA','time':0,'lp1':6,'lp2':7},
                           'gnss': (config['physical_gnss'] if config.get('physical_gnss') else {'port':'Эмулятор ГНСС'})}
         if config.get('rns_emulated', True): capture_config['rns'] = {'port':config.get('rns_receive_port') or 'Эмулятор РНС','baud':4800,'bits':8,'parity':'N','stop':1}
+        if config.get('rns2_emulated', False): capture_config['rns2'] = {'port':'Эмулятор РНС 2','baud':4800,'bits':8,'parity':'N','stop':1}
         return capture_config
 
     def _ready_state(self, config, status='ready'):
         return {'status':status,'route':config['route'],'position':(config['route'][0] | {'cog':0}) if config['route'] else None,
                 'target_index':1 if len(config['route']) > 1 else 0,
-                'progress':0,'elapsed':0,'gnss_sent':0,'rns_sent':0,'error':None,
+                'progress':0,'elapsed':0,'gnss_sent':0,'rns_sent':0,'rns2_sent':0,'error':None,
                 'speed_knots':config['speed_knots'],'time_scale':config['time_scale'],
                 'gnss_datum':config['gnss_datum'],'rns_datum':config['rns_datum'],
                 'bias1':config['bias1'],'bias2':config['bias2'],'rns_quantum':config['rns_quantum'],'rns_emulated':bool(config.get('rns_emulated',True)),'gnss_emulated':not bool(config.get('physical_gnss')),
@@ -147,7 +148,7 @@ class Emulator:
             ready=self.state['status']=='ready'
             self.config['speed_knots']=speed;self.config['time_scale']=multiplier
             self.state['speed_knots']=speed;self.state['time_scale']=multiplier
-        if ready and self.config.get('rns_emulated',True) and not self.config.get('physical_gnss'):self._emit_initial_position()
+        if ready and (self.config.get('rns_emulated',True) or self.config.get('rns2_emulated',False)) and not self.config.get('physical_gnss'):self._emit_initial_position()
         return self.snapshot()
 
     def update_route(self, route):
@@ -225,7 +226,7 @@ class Emulator:
         lat,ns=_coord(gnss['lat'],True);lon,ew=_coord(gnss['lon'],False)
         self._emit('gnss',sentence(f'GNGGA,{stamp},{lat},{ns},{lon},{ew},1,10,0.9,5.0,M,0.0,M,,') )
         self._emit('gnss',sentence(f'GNRMC,{stamp},A,{lat},{ns},{lon},{ew},0.000,0.000,{date},,,A'))
-        if self.config.get('rns_emulated',True):
+        if self.config.get('rns_emulated',True) or self.config.get('rns2_emulated',False):
             reference=Reference(model);lp1,lp2=reference.calculate(truth['lat'],truth['lon'])
             self._emit_rns(reference,coords,truth,lp1-self.config['bias1'],lp2-self.config['bias2'],0,0)
 
@@ -237,7 +238,8 @@ class Emulator:
             body=f'MRRMA,A,{lat},{ns},{lon},{ew},{lp1:.6f},{lp2:.6f},{speed:.3f},{cog:.3f},,A'
         except ValueError:
             body=f'MRRMA,V,,,,,{lp1:.6f},{lp2:.6f},{speed:.3f},{cog:.3f},,N'
-        self._emit('rns',sentence(body))
+        if self.config.get('rns_emulated',True): self._emit('rns',sentence(body))
+        if self.config.get('rns2_emulated',False): self._emit('rns2',sentence(body))
 
     def _run_live(self):
         try:
@@ -306,7 +308,7 @@ class Emulator:
                     lat,ns=_coord(gnss['lat'],True); lon,ew=_coord(gnss['lon'],False)
                     self._emit('gnss',sentence(f'GNGGA,{stamp},{lat},{ns},{lon},{ew},1,10,0.9,5.0,M,0.0,M,,'))
                     self._emit('gnss',sentence(f'GNRMC,{stamp},A,{lat},{ns},{lon},{ew},{speed:.3f},{cog:.3f},{date},,,A'))
-                    if self.config.get('rns_emulated', True):
+                    if self.config.get('rns_emulated', True) or self.config.get('rns2_emulated',False):
                         lp1,lp2=reference.calculate(truth['lat'],truth['lon']); q=self.config['rns_quantum']
                         e1=rnd.gauss(0,q) if q else 0.; e2=rnd.gauss(0,q) if q else 0.
                         lp1=lp1-self.config['bias1']+e1; lp2=lp2-self.config['bias2']+e2

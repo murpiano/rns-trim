@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Drawing;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
@@ -45,11 +46,34 @@ internal static class Installer {
             }
         } finally { if (Directory.Exists(stage)) try { Directory.Delete(stage, true); } catch { } }
     }
+    static bool ConfirmInstall() {
+        Application.EnableVisualStyles();
+        using (var form = new Form()) {
+            form.Text = "RNS-Trim"; form.ClientSize = new Size(620, 360);
+            form.FormBorderStyle = FormBorderStyle.FixedDialog;
+            form.MaximizeBox = false; form.MinimizeBox = false;
+            form.StartPosition = FormStartPosition.CenterScreen;
+            var assembly = Assembly.GetExecutingAssembly();
+            using (var icon = assembly.GetManifestResourceStream("RnsIcon"))
+                if (icon != null) form.Icon = new Icon(icon);
+            var picture = new PictureBox { Dock = DockStyle.Left, Width = 280, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.White };
+            using (var image = assembly.GetManifestResourceStream("RnsArtwork"))
+                if (image != null) picture.Image = new Bitmap(image);
+            form.Controls.Add(picture);
+            form.Controls.Add(new Label { Text = "RNS-Trim", Font = new Font("Segoe UI", 18, FontStyle.Bold), Location = new Point(304, 40), AutoSize = true });
+            form.Controls.Add(new Label { Text = "Установить приложение для текущего пользователя?\n\nЗаписи и сценарии будут сохранены.", Location = new Point(304, 100), Size = new Size(290, 130) });
+            var install = new Button { Text = "Установить", Location = new Point(304, 300), Size = new Size(130, 32), DialogResult = DialogResult.OK };
+            var cancel = new Button { Text = "Отмена", Location = new Point(450, 300), Size = new Size(130, 32), DialogResult = DialogResult.Cancel };
+            form.Controls.Add(install); form.Controls.Add(cancel);
+            form.AcceptButton = install; form.CancelButton = cancel;
+            return form.ShowDialog() == DialogResult.OK;
+        }
+    }
     [STAThread] static int Main(string[] args) {
         bool test = args.Length == 2 && args[0] == "--test-install";
         string destination = test ? Path.GetFullPath(args[1]) : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "RnsCalibration");
         try {
-            if (!test && MessageBox.Show("Установить «RNS-Trim» для текущего пользователя?\n\nЗаписи и сценарии будут сохранены.", "RNS-Trim", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return 1;
+            if (!test && !ConfirmInstall()) return 1;
             Install(destination, test);
             if (!test) MessageBox.Show("Установка завершена. Ярлык добавлен на рабочий стол и в меню «Пуск».", "RNS-Trim", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return 0;

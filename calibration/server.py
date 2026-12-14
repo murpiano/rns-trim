@@ -25,7 +25,7 @@ from .emulator import Emulator
 
 ROOT = Path(__file__).resolve().parent.parent
 # Requests that make sense before a scenario is chosen.
-WITHOUT_WORK = {'/api/runtime', '/api/works', '/api/works/create', '/api/works/update', '/api/works/open', '/api/works/archive', '/api/works/restore', '/api/works/order', '/api/works/duplicate', '/api/works/client-settings', '/api/live', '/api/live/stop', '/api/ports'}
+WITHOUT_WORK = {'/api/works/demo', '/api/runtime', '/api/works', '/api/works/create', '/api/works/update', '/api/works/open', '/api/works/archive', '/api/works/restore', '/api/works/order', '/api/works/duplicate', '/api/works/client-settings', '/api/live', '/api/live/stop', '/api/ports'}
 NO_WORK = 'Сначала выберите сценарий.'
 
 
@@ -239,6 +239,11 @@ class Application:
         if path == '/api/works/client-settings':
             key=str(data.get('id') if data is not None else query.get('id',[''])[0])
             return {'settings':self.works.client_settings(key,data.get('settings') if data is not None else None)}
+        if path == '/api/works/demo':
+            from .demo import create
+            with self.lock:
+                key=create(self)
+            return self.works.overview(self.work)|{'id':key}
         if path == '/api/works/create':
             key=self.works.create(data)['id']
             return self.works.overview(self.work)|{'id':key}
@@ -698,7 +703,7 @@ def handler_for(app):
                 if url.path == '/favicon.ico':
                     self.send_response(204); self.end_headers(); return
                 name = {'/': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css'}.get(url.path)
-                assets = {'/map-controls.css': ('web/map-controls.css', 'text/css'), '/processing.css': ('web/processing.css', 'text/css'), '/processing-core.js': ('web/processing-core.js', 'text/javascript'), '/processing-plot.js': ('web/processing-plot.js', 'text/javascript'), '/processing.js': ('web/processing.js', 'text/javascript'), '/geodesic': ('dist/geodesic.html', 'text/html; charset=utf-8'), '/chart-base.js': ('web/chart-base.js', 'text/javascript'), '/world-land.geojson': ('web/world-land.geojson', 'application/geo+json'),'/world-land-flat.png': ('web/world-land-flat.png', 'image/png'), '/world-land-10m.geojson': ('web/world-land-10m.geojson', 'application/geo+json'), '/baltic-coast-full.geojson': ('web/baltic-coast-full.geojson', 'application/geo+json'), '/world-relief.png': ('web/world-relief.png', 'image/png'), '/baltic-relief.png': ('web/baltic-relief.png', 'image/png'), '/calculator': ('dist/geofactor.html', 'text/html; charset=utf-8'), '/leaflet.js': ('vendor/leaflet/leaflet.js', 'text/javascript'), '/leaflet.css': ('vendor/leaflet/leaflet.css', 'text/css'), '/baltic.geojson': ('web/baltic.geojson', 'application/geo+json'), '/map-display.js': ('web/map-display.js', 'text/javascript'), '/map.js': ('web/map.js', 'text/javascript'), '/corrections-map.js': ('web/corrections-map.js', 'text/javascript'), '/workflow.js': ('web/workflow.js', 'text/javascript'), '/scenarios.js': ('web/scenarios.js', 'text/javascript'), '/emulator.js': ('web/emulator.js', 'text/javascript')}
+                assets = {'/app-logo.png': ('web/app-logo.png', 'image/png'), **{('/'+name): ('web/'+name, 'text/css' if name.endswith('.css') else 'text/javascript') for name in ('content-layout.js','content-layout.css','chart-labels.js','preferences.js','preferences.css','authorship.js','authorship.css')}, '/map-controls.css': ('web/map-controls.css', 'text/css'), '/processing.css': ('web/processing.css', 'text/css'), '/processing-core.js': ('web/processing-core.js', 'text/javascript'), '/processing-plot.js': ('web/processing-plot.js', 'text/javascript'), '/processing.js': ('web/processing.js', 'text/javascript'), '/geodesic': ('dist/geodesic.html', 'text/html; charset=utf-8'), '/chart-base.js': ('web/chart-base.js', 'text/javascript'), '/world-land.geojson': ('web/world-land.geojson', 'application/geo+json'),'/world-land-flat.png': ('web/world-land-flat.png', 'image/png'), '/world-land-10m.geojson': ('web/world-land-10m.geojson', 'application/geo+json'), '/baltic-coast-full.geojson': ('web/baltic-coast-full.geojson', 'application/geo+json'), '/world-relief.png': ('web/world-relief.png', 'image/png'), '/baltic-relief.png': ('web/baltic-relief.png', 'image/png'), '/calculator': ('dist/geofactor.html', 'text/html; charset=utf-8'), '/leaflet.js': ('vendor/leaflet/leaflet.js', 'text/javascript'), '/leaflet.css': ('vendor/leaflet/leaflet.css', 'text/css'), '/baltic.geojson': ('web/baltic.geojson', 'application/geo+json'), '/map-display.js': ('web/map-display.js', 'text/javascript'), '/map.js': ('web/map.js', 'text/javascript'), '/corrections-map.js': ('web/corrections-map.js', 'text/javascript'), '/workflow.js': ('web/workflow.js', 'text/javascript'), '/scenarios.js': ('web/scenarios.js', 'text/javascript'), '/emulator.js': ('web/emulator.js', 'text/javascript')}
                 if url.path in assets:
                     filename, content_type = assets[url.path]
                     body = (app.root/filename).read_bytes()

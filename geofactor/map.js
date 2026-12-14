@@ -42,7 +42,7 @@ window.GeoFactorMap=(()=>{
       for(const multiplier of [2,1]){
         const ring=Array.from({length:97},(_,i)=>{const p=G.geod.Direct(r.point.lat,r.point.lon,i*360/96,r.rms*multiplier);return [p.lat2,p.lon2];});
         const circle=L.polygon(ring,{color:token('danger'),weight:2,fillColor:token('danger'),fillOpacity:multiplier===2?.04:.12,dashArray:multiplier===2?'6 4':null,className:multiplier===2?'rms2-circle':'rms-circle'}).addTo(layers);
-        circle.bindTooltip(label('Радиус '+(multiplier===2?'2σᵣ':'σᵣ')+': '+new Intl.NumberFormat('ru-RU',{minimumFractionDigits:3,maximumFractionDigits:3}).format(r.rms*multiplier)+' м'));
+        circle.bindTooltip(label('Радиус '+(multiplier===2?'2σᵣ':'σᵣ')+': '+new Intl.NumberFormat(window.InterfacePreferences?.locale||'ru-RU',{minimumFractionDigits:3,maximumFractionDigits:3}).format(r.rms*multiplier)+' м'));
         if(multiplier===2)rmsBounds=circle.getBounds();
       }
     }

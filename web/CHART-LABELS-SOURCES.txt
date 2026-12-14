@@ -1,0 +1,7 @@
+Natural Earth, public domain. Offline world labels; coordinates WGS84.
+https://www.naturalearthdata.com/about/terms-of-use/
+https://github.com/nvkelso/natural-earth-vector/tree/master/geojson
+ne_10m_populated_places.geojson sha256 9b8e3de09048ef00dfc70357dbb9fa324493f214b5e0ae4daf1aa79a8d10116b
+ne_10m_geography_regions_points.geojson sha256 25821b530966e62756faebf53699f12bf73550f8228aa4bbdf3e4132dd7cf806
+ne_10m_geography_regions_polys.geojson sha256 b7b26e50ea917d3696aec87f932def2bf5f890f5770e441d59c162c6f4c92a77
+ne_10m_geography_marine_polys.geojson sha256 53f865e8ffa966cdd402145c82c5cd14ee7ce974cd0eb9a3f59f03a4cfd2d66c

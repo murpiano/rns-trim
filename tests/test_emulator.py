@@ -22,6 +22,23 @@ class EmulatorTests(unittest.TestCase):
     def tearDown(self):
         self.emulator.stop(); self.temp.cleanup()
 
+    def test_second_receiver_can_run_without_first_receiver(self):
+        self.emulator.prepare({'route':[{'lat':60,'lon':27}], 'rns_emulated':False,
+                               'rns2_emulated':True, 'rns_quantum':0})
+        snapshot=self.capture.snapshot()
+        self.assertTrue(snapshot['rns2']['reported_fix'])
+        self.assertGreater(snapshot['rns2']['count'],0)
+        self.assertEqual(snapshot['rns']['count'],0)
+        self.assertGreater(self.emulator.snapshot()['rns2_sent'],0)
+
+    def test_two_emulated_receivers_keep_separate_streams(self):
+        self.emulator.prepare({'route':[{'lat':60,'lon':27}], 'rns_emulated':True,
+                               'rns2_emulated':True, 'rns_quantum':0})
+        snapshot=self.capture.snapshot()
+        self.assertTrue(snapshot['rns']['reported_fix'])
+        self.assertTrue(snapshot['rns2']['reported_fix'])
+        self.assertIsNot(snapshot['rns'],snapshot['rns2'])
+
     def test_internal_stream_produces_paired_nmea_and_bias(self):
         route=[{'name':'A','lat':59.029,'lon':26.054},{'name':'B','lat':60.039,'lon':27.064}]
         self.emulator.start({'route':route,'speed_knots':10,'time_scale':10,'gnss_sigma':0,

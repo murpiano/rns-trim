@@ -1,8 +1,8 @@
 # Local application data, recordings and generated installers
-/data/
-/raw/
-/artifacts/
-/analysis/
+/data
+/raw
+/artifacts
+/analysis
 /dist/desktop-win/
 /dist/*.exe
 /dist/*.zip
@@ -32,7 +32,11 @@ __pycache__/
 .kysaro/*.md
 
 # Local documentation and application cache
-/docs/
+/docs
 /SCIENCE.md
 /TRACK-ANALYSIS.md
 /FORMULAS.md
+
+# Private voyage archive and legacy compatibility paths
+/Данные/
+/test_2

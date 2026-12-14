@@ -1,7 +1,7 @@
 'use strict';
 (async()=>{
   const $=id=>document.getElementById(id),G=window.GeoFactor;
-  const format=(value,digits=3)=>value==null?'—':new Intl.NumberFormat('ru-RU',{maximumFractionDigits:digits,minimumFractionDigits:digits}).format(value);
+  const format=(value,digits=3)=>value==null?'—':new Intl.NumberFormat(window.InterfacePreferences?.locale||'ru-RU',{maximumFractionDigits:digits,minimumFractionDigits:digits}).format(value);
   const magnitude=value=>Math.abs(value)>=1e8?value.toExponential(3).replace('.',','):(value>0&&value<.0005?'<0,001':format(value,3));
   if(new URL(location.href).searchParams.get('embedded')==='1')document.body.classList.add('factor-embedded');
   const embedded=document.body.classList.contains('factor-embedded');let activeStations=G.defaults.stations,embeddedWork='',systemsSignature='',workspace=null,workspaceLoading=false,trackCache=new Map(),workspaceSignature='';
