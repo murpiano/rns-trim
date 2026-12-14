@@ -91,17 +91,16 @@ else{
   window=new BrowserWindow({width:1500,height:1000,minWidth:900,minHeight:650,title:'RNS-Trim',icon:path.join(__dirname,'icon.png'),show:false,backgroundColor:'#eef3f5',titleBarStyle:'hidden',webPreferences:{contextIsolation:true,nodeIntegration:false,sandbox:true,devTools:true}});
   addWindowControls(window);
   window.webContents.setVisualZoomLevelLimits(1,1);
-  const zoomFile=path.join(app.getPath('userData'),'interface-zoom.json');
-  const zoom=require('./interface-zoom.cjs').createInterfaceZoom({read:()=>JSON.parse(fs.readFileSync(zoomFile,'utf8')),write:value=>{try{fs.writeFileSync(zoomFile,JSON.stringify(value));}catch(error){startupLog(error);}},apply:value=>window.webContents.setZoomFactor(value)});
-  window.webContents.on('did-finish-load',()=>{let view='map';try{view=new URL(window.webContents.getURL()).searchParams.get('view')||'map';}catch{}zoom.activate(view);});
+  window.webContents.setZoomFactor(1);
   const external=url=>{try{if(new URL(url).protocol==='https:')shell.openExternal(url);}catch{}};
-  window.webContents.setWindowOpenHandler(({url})=>{const match=/^rns-window:zoom-(in|out|reset|view)\?view=([a-z-]+)$/.exec(url);if(match)setImmediate(()=>{if(!window.isDestroyed()){if(match[1]==='view')zoom.activate(match[2]);else zoom.change(match[2],match[1]);}});else if(url==='rns-window:fullscreen')setImmediate(()=>{if(!window.isDestroyed())window.setFullScreen(!window.isFullScreen());});else external(url);return {action:'deny'};});
+  window.webContents.setWindowOpenHandler(({url})=>{const match=/^rns-window:zoom-(in|out|reset|view)\?view=([a-z-]+)$/.exec(url);if(match)setImmediate(()=>{if(!window.isDestroyed()){window.webContents.executeJavaScript(`window.interfaceZoom?.${match[1]==='view'?'activate':'change'}(${JSON.stringify(match[2])}${match[1]==='view'?'':','+JSON.stringify(match[1])})`).catch(startupLog);}});else if(url==='rns-window:fullscreen')setImmediate(()=>{if(!window.isDestroyed())window.setFullScreen(!window.isFullScreen());});else external(url);return {action:'deny'};});
   window.webContents.on('will-navigate',(event,url)=>{if(new URL(url).origin!==origin){event.preventDefault();external(url);}});
   window.on('close',closeWindow);window.once('ready-to-show',()=>window.show());
   Menu.setApplicationMenu(null);
   window.webContents.on('before-input-event',(event,input)=>{
     if(input.type!=='keyDown')return;
     const key=input.key.toLowerCase();
+    if(input.control&&['+','=','-','0'].includes(key)){event.preventDefault();window.webContents.executeJavaScript(`window.interfaceZoom?.change(null,${JSON.stringify(key==='-'?'out':key==='0'?'reset':'in')})`).catch(startupLog);return;}
     if(key==='f5'||(input.control&&key==='r')){event.preventDefault();window.webContents.reloadIgnoringCache();}
     else if(input.control&&input.shift&&key==='i'){event.preventDefault();window.webContents.toggleDevTools();}
   });

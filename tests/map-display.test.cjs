@@ -14,3 +14,15 @@ test('disabling follow cancels an outstanding datum conversion',async()=>{let re
 test('ship source priorities persist order, disabled sources and corrupted legacy preferences',()=>{const f=setup();assert.deepEqual(Array.from(f.display.shipSources(),p=>p.role),['gnss','rns','rns2']);f.display.setShipSources([{role:'rns2',enabled:true},{role:'gnss',enabled:false},{role:'rns',enabled:true}]);assert.deepEqual(Array.from(f.display.shipSources(),p=>[p.role,p.enabled]),[['rns2',true],['gnss',false],['rns',true]]);assert.throws(()=>f.display.setShipSources([{role:'rns',enabled:true},{role:'rns',enabled:false}]),/порядок/);f.saved.set('map-ship-sources','[null,{"role":"invalid"},{"role":"rns","enabled":false}]');assert.deepEqual(Array.from(f.display.shipSources(),p=>p.role),['rns','gnss','rns2']);assert.ok(f.display.shipSources().every(p=>!p.enabled));});
 
 test('following recenters after a viewport resize without changing zoom',async()=>{const f=setup();f.display.start();await Promise.resolve();assert.equal(f.moves.length,1);f.resize(1000,700);f.callbacks[0]();assert.equal(f.moves.length,2);assert.equal(f.view().zoom,8.1);f.callbacks[0]();assert.equal(f.moves.length,2);});
+
+test('follow switches independently between tabs and resets for a new scenario',()=>{const f=setup();f.display.activate('map');f.display.follow(false);f.display.activate('measurement');assert.equal(f.display.following,true);f.display.follow(false);f.display.activate('geodesic');assert.equal(f.display.following,true);f.display.activate('map');assert.equal(f.display.following,false);f.display.activate('measurement');assert.equal(f.display.following,false);assert.equal(setup().display.following,true);});
+
+test('map layer visibility is independent between tabs',()=>{const f=setup();f.display.activate('map');f.display.set('routes',false);f.display.activate('geodesic');assert.equal(f.display.get('routes'),true);f.display.activate('map');assert.equal(f.display.get('routes'),false);});
+
+test('follow zoom targets the vessel immediately and disabled follow leaves zoom to the chart',()=>{
+ const f=setup();f.display.start();f.moves.length=0;
+ assert.equal(f.display.zoomTo(10),true);
+ assert.equal(f.moves.length,1);assert.equal(f.view().zoom,10);
+ assert.equal(f.view().lat,58);assert.equal(f.view().lon,24);assert.equal(f.view().followShip,true);
+ f.display.follow(false);assert.equal(f.display.zoomTo(11),false);assert.equal(f.view().zoom,10);
+});

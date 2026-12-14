@@ -1,5 +1,6 @@
 """Reproducible, explicitly synthetic Kattegat scenario for exploring the UI."""
 import copy
+import gc
 from datetime import datetime, timedelta, timezone
 import math
 from pathlib import Path
@@ -11,7 +12,7 @@ from .geometry import DEFAULT_MODEL, Reference, SK42_GEODESIC
 from .navworkspace import MapWorkspace
 from . import scenarios
 
-TAG = 'kattegat-demo-v2'
+TAG = 'kattegat-demo-v3'
 DESCRIPTION = 'Synthetic demonstration only. Fictional RNS stations and measurements; not for navigation.'
 ROUTE = [(57.65, 11.10), (57.35, 11.45), (57.05, 11.60), (56.75, 11.70), (56.45, 11.70)]
 
@@ -66,6 +67,7 @@ def populate(app):
              'rns_lat':fix['lat'],'rns_lon':fix['lon'],'north':fix['north'],
              'east':fix['east'],'distance':fix['distance'],'demo':True,
              'cog':leg['azi1']%360,'sog':total/6/1852}
+        row.update(rns2_lp1=row['lp1'],rns2_lp2=row['lp2'],rns2_lat=fix['lat'],rns2_lon=fix['lon'],rns2_delta1=d1,rns2_delta2=d2,rns2_distance=fix['distance'],rns2_north=fix['north'],rns2_east=fix['east'])
         app.workflow.write(row,clock=i*60)
     app.workflow.command('stop')
     store=MapWorkspace(app.data);document=store.read()
@@ -75,7 +77,7 @@ def populate(app):
     store.save(document)
     settings={'rns.instrument.gnss.name':'Demo GNSS','rns.instrument.rns.name':'Demo RNS',
               'rns.instrument.gnss.source':'emulator','rns.instrument.rns.source':'emulator',
-              'rns.instrument.rns2.source':'','rns.emulator.selected-route':'demo-route',
+              'rns.instrument.rns2.name':'Demo RNS 2','rns.instrument.rns2.source':'emulator','rns.emulator.selected-route':'demo-route',
               'rns.emulator.speed':'12','rns.emulator.time-scale':'50',
               'rns.emulator.gnss-datum':'wgs84','rns.emulator.rns.datum':'sk42',
               'rns.emulator.rns.quantum':'0.04','rns.emulator.rns.bias1':'-0.12',
@@ -106,3 +108,4 @@ def create(app):
             return work['id']
         finally:
             draft.close()
+            gc.collect()

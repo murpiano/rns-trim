@@ -1,10 +1,9 @@
-// Native page zoom scales all maps, dialogs and embedded calculators together.
+// Content zoom leaves the native window frame and application header unchanged.
 (()=>{const owner=window.parent||window;if(!/[?&]desktop=1(?:&|$)/.test(owner.location?.search||''))return;
 const active=()=>owner.document.querySelector('.tabs [data-view].active')?.dataset.view||'map';
-const zoom=direction=>owner.open('rns-window:zoom-'+direction+'?view='+active());
-owner.interfaceZoom={activate:view=>owner.open('rns-window:zoom-view?view='+view)};
+const zoom=direction=>owner.interfaceZoom?.change(active(),direction);
 // Chromium reports trackpad pinch as Ctrl-wheel. Every wheel gesture belongs to the map.
-document.addEventListener('wheel',e=>{if(!e.deltaY)return;const map=e.target.closest?.('.leaflet-container')?.offlineChartMap;if(!map){if(e.ctrlKey){e.preventDefault();e.stopImmediatePropagation();}return;}e.preventDefault();e.stopImmediatePropagation();const pixels=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?map.getSize().y:1);const amount=Math.max(-.5,Math.min(.5,-pixels*.01));map.setZoomAround(map.mouseEventToContainerPoint(e),map.getZoom()+amount,{animate:false});},{capture:true,passive:false});
+document.addEventListener('wheel',e=>{if(!e.deltaY)return;const map=e.target.closest?.('.leaflet-container')?.offlineChartMap;if(!map){if(e.ctrlKey){e.preventDefault();e.stopImmediatePropagation();}return;}e.preventDefault();e.stopImmediatePropagation();const pixels=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?map.getSize().y:1);const amount=Math.max(-.5,Math.min(.5,-pixels*.01));if(!owner.MapDisplay?.zoomTo(map.getZoom()+amount))map.setZoomAround(map.mouseEventToContainerPoint(e),map.getZoom()+amount,{animate:false});},{capture:true,passive:false});
 document.addEventListener('keydown',e=>{if(owner.appShortcuts?.capturing?.()||!e.ctrlKey||e.altKey||e.metaKey||e.target.closest?.('input,textarea,select,[contenteditable=true]'))return;const direction=['Equal','NumpadAdd'].includes(e.code)?'in':['Minus','NumpadSubtract'].includes(e.code)?'out':e.code==='Digit0'?'reset':null;if(!direction)return;e.preventDefault();e.stopImmediatePropagation();zoom(direction);},true);
 })();
 /* Canonical offline chart appearance; each caller supplies data in its display datum. */
@@ -223,7 +222,8 @@ window.OfflineChart=(()=>{
    const follow=button('Следить за судном',icon('m12 2 7 17-7-4-7 4Z'),()=>{display?.follow(!display.following);syncFollow();});
    const syncFollow=()=>follow.setAttribute('aria-pressed',String(display?.following??true));syncFollow();
    node.append(document.createElement('hr'));
-   button('Приблизить','+',()=>map.zoomIn());button('Отдалить','−',()=>map.zoomOut());
+   const zoomBy=delta=>{const owner=window.parent===window?window:window.parent;if(!owner.MapDisplay?.zoomTo(map.getZoom()+delta))map.setZoom(map.getZoom()+delta,{animate:false});};
+   button('Приблизить','+',()=>zoomBy(map.options.zoomDelta));button('Отдалить','−',()=>zoomBy(-map.options.zoomDelta));
    node.append(document.createElement('hr'));
 
    const layers=button('Слои карты',icon('m2 8 10-5 10 5-10 5Z M2 12l10 5 10-5 M2 16l10 5 10-5'),()=>{menu.open=!menu.open;});
@@ -233,7 +233,7 @@ window.OfflineChart=(()=>{
    ruler.setAttribute('aria-pressed','false');
    map.on('click',async event=>{if(!measuring)return;if(points.length===2){points=[];marks.clearLayers();}points.push(event.latlng);L.circleMarker(event.latlng,{radius:4,color:'#173846',fillColor:'#fff',fillOpacity:1}).addTo(marks);if(points.length!==2)return;const version=++generation;const line=L.polyline(points,{color:'#173846',weight:2,dashArray:'6 5'}).addTo(marks);try{const result={distance:await distance(points[0],points[1])};if(version===generation&&measuring)line.bindTooltip((result.distance/1852).toFixed(2)+' мор. мили',{permanent:true}).openTooltip();}catch(e){console.error(e);}});
    document.addEventListener('keydown',e=>{if(e.key==='Escape'){menu.open=false;if(measuring)ruler.click();}});
-   map.on('moveend',syncFollow);return node;
+   map.on('moveend',syncFollow);const host=window.parent||window;host.addEventListener('map-follow-changed',syncFollow);map.on('unload',()=>host.removeEventListener('map-follow-changed',syncFollow));return node;
   };tools.addTo(map);
 
  }

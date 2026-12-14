@@ -20,3 +20,15 @@ test('desktop gateway: local assets, calculator, streamed API and same-origin gu
   assert.equal((await request(port,'/../desktop/main.cjs')).status,404);
  }finally{if(gateway)await close(gateway);if(upstream)await close(upstream);fs.rmSync(root,{recursive:true,force:true});}
 });
+
+ test('desktop gateway serves every local entry-point stylesheet and script',async()=>{
+ const root=path.resolve(__dirname,'..');
+ const gateway=createGateway(root,'http://127.0.0.1:1');
+ try{
+  await listen(gateway);
+  const html=fs.readFileSync(path.join(root,'web/index.html'),'utf8');
+  const urls=[...html.matchAll(/(?:src|href)="(\/[^"?]+\.(?:js|css))"/g)].map(m=>m[1]);
+  assert.ok(urls.length>10);
+  for(const url of urls)assert.equal((await request(gateway.address().port,url)).status,200,url);
+ }finally{await close(gateway);}
+});

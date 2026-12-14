@@ -58,17 +58,19 @@ function makeDialogDraggable(dialog){const handle=dialog.querySelector('.dialog-
 document.querySelectorAll('dialog').forEach(dialog=>{makeDialogDraggable(dialog);makeWindowResizable(dialog);});
 document.body.append($('settings-dialog'));$('settings-dialog').addEventListener('pointerdown',()=>window.mapPopupOrder?.bringToFront($('settings-dialog')));
 $('settings-dialog').querySelector('.close-dialog').addEventListener('pointerdown',event=>event.stopPropagation());
-let sharedMapView=null,mapViewRevision=0,mapViewPending=false;
+let mapViewRevision=0,mapViewPending=false;
+const tabMapViews={};
+let initialMapView=null;
 function mapController(view){return view==='corrections'?window.correctionsMap:view==='calculator'?$('calculator-frame').contentWindow?.GeoFactorMap:view==='geodesic'?$('geodesic-frame').contentWindow?.geodesicMapView:['map','measurement'].includes(view)?window.navigationUI:null;}
-async function applySharedMapView(view,revision){
-  const controller=mapController(view),source=sharedMapView;if(!controller?.setMapView||!source)return;
+async function restoreTabMapView(view,revision){
+  const controller=mapController(view),source=tabMapViews[view]||initialMapView;if(!controller?.setMapView||!source)return;
   const datum=['map','measurement','corrections'].includes(view)?'wgs84':'sk42';let point={lat:source.lat,lon:source.lon};
   if(source.datum!==datum){try{point=(await api('/api/map/convert',{points:[point],...(datum==='sk42'?{direction:'to-sk42'}:{})})).points[0];}catch(error){if(revision===mapViewRevision)mapViewPending=false;console.error(error);return;}}
   if(revision!==mapViewRevision||document.querySelector('.tabs [data-view].active')?.dataset.view!==view)return;
   controller.setMapView({...point,zoom:source.zoom,datum});
   mapViewPending=false;
 }
-window.syncMapFrameReady=view=>{if(document.querySelector('.tabs [data-view].active')?.dataset.view===view)applySharedMapView(view,mapViewRevision);};
+window.syncMapFrameReady=view=>{if(document.querySelector('.tabs [data-view].active')?.dataset.view===view)restoreTabMapView(view,mapViewRevision);};
 // Keep the layer popup beside the shared map toolbar in both workspaces.
 let instrumentMapControls=null;
 function moveInstrumentMapControls(instruments){
@@ -81,8 +83,8 @@ function moveInstrumentMapControls(instruments){
 function switchView(view) {
   if(view==='calculator'&&!state.project?.active_rns_id){openSettings('rns').then(()=>$('settings-error').textContent='Выберите текущую РНС в Настройках → РНС.');return;}
   const previous=document.querySelector('.tabs [data-view].active')?.dataset.view;
-  if(previous!==view&&!mapViewPending)sharedMapView=mapController(previous)?.getMapView?.()||sharedMapView;
-  if(previous!==view)mapViewPending=!!sharedMapView;
+  if(previous!==view&&!mapViewPending){const current=mapController(previous)?.getMapView?.();if(current)tabMapViews[previous]=current;}
+  if(previous!==view)mapViewPending=!!initialMapView;
   const revision=previous!==view?++mapViewRevision:mapViewRevision;
   for(const key of ['measurement','points','map','analysis','corrections','calculator','geodesic','track-analysis'])$(key+'-view').hidden=view!==key;
   const chart=$('navigation-map'),frame=document.querySelector('#map-view .map-frame');if(view==='measurement')$('measurement-view').prepend(chart);else if(chart.parentElement!==frame)frame.insertBefore(chart,frame.querySelector('.map-info-widgets,.map-toolbar'));
@@ -99,7 +101,8 @@ function switchView(view) {
   if(view==='geodesic')$('geodesic-frame').contentWindow?.refreshScenarioMap?.();
   window.workflowUI?.view(view);
   document.querySelectorAll('[data-view]').forEach(b=>{const selected=b.dataset.view===view;b.classList.toggle('active',selected);b.setAttribute('aria-pressed',selected);});
-  if(previous!==view){window.interfaceZoom?.activate(view);applySharedMapView(view,revision);}
+  window.interfaceZoom?.activate(view);window.MapDisplay?.activate(view);
+  if(previous!==view)restoreTabMapView(view,revision);
   const names={'track-analysis':'Обработка и анализ',geodesic:'Геодезическая задача',calculator:'Геометрический фактор',map:'Карта',measurement:'Приборы',analysis:'Статистика и анализ',corrections:'Картографические поправки',points:'Калибровочные точки'};document.title=(names[view]||'Калибровка')+' — RNS-Trim';
   const url=new URL(location.href);url.searchParams.set('view',view);history.replaceState(null,'',url);
 }
@@ -238,7 +241,7 @@ function updateInstrumentControls(){const locked=!!state.live.running||!!state.l
 function updateEmulatorIcons(){const connected=!!state.live.running,configured=$('gnss-source').value==='emulator';window.navigationUI?.setEmulatorEnabled?.(connected&&configured);['gnss','rns'].forEach(role=>{const icon=$(role+'-emulator-icon');if(!icon)return;const roleConfigured=role==='gnss'?configured:$('rns-source').value==='emulator';icon.hidden=!roleConfigured;icon.classList.toggle('active',connected&&roleConfigured);icon.classList.toggle('inactive',!connected||!roleConfigured);icon.setAttribute('aria-disabled',String(!connected));});}
 function settingsSource(role,persist=true){const value=$(role+'-source').value,emulator=role==='gnss'&&value==='emulator',port=value.startsWith('port:');$(role+'-port-settings').hidden=!port;$(`settings-${role}-input-datum`).parentElement.hidden=!port;$(role+'-port-input').value=port?value.slice(5):'';if(role==='gnss')$('settings-emulator-fields').hidden=!emulator;else if(role==='rns')$('settings-rns-emulator-fields').hidden=value!=='emulator';if(persist)preferences.set(`rns.instrument.${role}.source`,value);window.navigationUI?.setEmulatorEnabled?.(state.live.running&&$('gnss-source').value==='emulator');updateInstrumentControls();}
 $('settings-emulator-new').textContent='Создать маршрут';$('settings-emulator-open')?.remove();for(const id of ['settings-emulator-speed','settings-emulator-scale'])$(id)?.closest('div')?.remove();
-$('settings-emulator-rns-quantum')?.closest('div')?.remove();$('gnss-source').replaceChildren(new Option('Выкл.',''),new Option('Эмулятор','emulator'));$('rns-source').replaceChildren(new Option('Выкл.',''),new Option('Эмулятор','emulator'));$('rns2-source').replaceChildren(new Option('Выкл.',''));for(const role of ['gnss','rns','rns2']){$(role+'-source').addEventListener('change',()=>settingsSource(role));settingsSource(role,false);}
+$('settings-emulator-rns-quantum')?.closest('div')?.remove();$('gnss-source').replaceChildren(new Option('Выкл.',''),new Option('Эмулятор','emulator'));$('rns-source').replaceChildren(new Option('Выкл.',''),new Option('Эмулятор','emulator'));$('rns2-source').replaceChildren(new Option('Выкл.',''),new Option('Эмулятор','emulator'));for(const role of ['gnss','rns','rns2']){$(role+'-source').addEventListener('change',()=>settingsSource(role));settingsSource(role,false);}
 function refreshEmulatorRoutes(){const current=$('settings-emulator-route').value||preferences.get('rns.emulator.selected-route')||'';const routes=window.navigationUI?.savedRoutes()||[];$('settings-emulator-route').replaceChildren(new Option('Выберите маршрут',''),...routes.map(r=>new Option(`${r.name} · ${r.points.length} точек`,r.id)));$('settings-emulator-route').value=routes.some(r=>r.id===current)?current:'';const route=routes.find(r=>r.id===current),status=window.emulatorUI?.status?.().status;if(route?.points.length&&!['running','paused'].includes(status))window.emulatorUI.loadRoute(route.points);}
 const emulatorSettings=['gnss-sigma'];
 function refreshEmulatorSettings(){for(const key of emulatorSettings)$('settings-emulator-'+key).value=$('emulator-'+key).value;emulatorDatum.value=preferences.get('rns.emulator.gnss-datum')||$('emulator-gnss-datum').value||'wgs84';$('emulator-gnss-datum').value=emulatorDatum.value;}
@@ -254,7 +257,7 @@ $('map-tool-settings').addEventListener('click',()=>openSettings());
 $('measurement-settings').addEventListener('click',()=>openSettings('instruments'));
 $('choose-log-folder').addEventListener('click',()=>action($('choose-log-folder'),'log-folder-status',async()=>{const result=await api('/api/dialog/log-folder',{});if(result.folder){const saved=await api('/api/log/settings',{folder:result.folder,name:''});$('log-folder').textContent=saved.folder;$('log-folder-status').textContent='Папка сохранена.';}}));
 $('save-settings').addEventListener('click',()=>action($('save-settings'),'settings-error',async()=>{await saveSettings();}));
-$('settings-form').addEventListener('submit',e=>{e.preventDefault();if(state.live.running){action($('connect-toggle'),'settings-error',async()=>{await disconnectReceivers();notice('Приборы отключены.');});return;}action($('connect-toggle'),'settings-error',async()=>{if(!$('gnss-source').value&&!$('rns-source').value)throw Error('Выберите источник хотя бы одного прибора.');const gnssEmulator=$('gnss-source').value==='emulator';if(gnssEmulator&&!$('settings-emulator-route').value)throw Error('Выберите маршрут эмулятора.');if($('rns-source').value==='emulator'&&!gnssEmulator&&!$('gnss-source').value.startsWith('port:'))throw Error('Для эмулятора РНС выберите источник ГНСС.');await saveSettings(true);state.history=[];state.gnssHistory=[];state.gnssAfter=0;state.cloudAfter=0;state.lastSequence=null;if(gnssEmulator){state.rnsEmulated=$('rns-source').value==='emulator';await window.emulatorUI.prepare(undefined,undefined,state.rnsEmulated);state.live=await api('/api/live');}else if($('rns-source').value==='emulator'){const connection=connectionConfig();state.rnsEmulated=true;await window.emulatorUI.prepareLive(connection.gnss,connection.tolerance);state.live=await api('/api/live');}else{state.rnsEmulated=false;state.live=await api('/api/live/start',connectionConfig());}renderLive(state.live);notice(gnssEmulator?'Приборы подключены. Запустите эмуляцию из виджета.':'Приём подключён. Проверьте входящие сообщения и текущие ЛП.');});});
+$('settings-form').addEventListener('submit',e=>{e.preventDefault();if(state.live.running){action($('connect-toggle'),'settings-error',async()=>{await disconnectReceivers();notice('Приборы отключены.');});return;}action($('connect-toggle'),'settings-error',async()=>{if(!$('gnss-source').value&&!$('rns-source').value&&!$('rns2-source').value)throw Error('Выберите источник хотя бы одного прибора.');const gnssEmulator=$('gnss-source').value==='emulator';if(gnssEmulator&&!$('settings-emulator-route').value)throw Error('Выберите маршрут эмулятора.');if(($('rns-source').value==='emulator'||$('rns2-source').value==='emulator')&&!gnssEmulator&&!$('gnss-source').value.startsWith('port:'))throw Error('Для эмулятора РНС выберите источник ГНСС.');await saveSettings(true);state.history=[];state.gnssHistory=[];state.gnssAfter=0;state.cloudAfter=0;state.lastSequence=null;if(gnssEmulator){state.rnsEmulated=$('rns-source').value==='emulator';await window.emulatorUI.prepare(undefined,undefined,state.rnsEmulated);state.live=await api('/api/live');}else if($('rns-source').value==='emulator'||$('rns2-source').value==='emulator'){const connection=connectionConfig();state.rnsEmulated=true;await window.emulatorUI.prepareLive(connection.gnss,connection.tolerance);state.live=await api('/api/live');}else{state.rnsEmulated=false;state.live=await api('/api/live/start',connectionConfig());}renderLive(state.live);notice(gnssEmulator?'Приборы подключены. Запустите эмуляцию из виджета.':'Приём подключён. Проверьте входящие сообщения и текущие ЛП.');});});
 for(const id of ['live-emulator-speed','live-emulator-scale'])$(id)?.addEventListener('change',()=>{const speed=Number($('live-emulator-speed').value),scale=Number($('live-emulator-scale').value);if(!Number.isFinite(speed)||speed<=0){$('live-emulator-speed').value='8';return;}preferences.set('rns.emulator.speed',String(speed));preferences.set('rns.emulator.time-scale',String(scale));if($('map-emulator-speed'))$('map-emulator-speed').value=String(speed);if($('map-emulator-scale'))$('map-emulator-scale').value=String(scale);action(null,'pair-error',()=>window.emulatorUI.update(speed,scale));});
 for(const part of ['date','time'])$(`live-emulator-${part}`)?.addEventListener('change',()=>{if($(`map-emulator-${part}`))$(`map-emulator-${part}`).value=$(`live-emulator-${part}`).value;});
 $('live-emulator-start')?.addEventListener('click',()=>action(null,'pair-error',()=>window.emulatorUI.command('start')));
@@ -266,9 +269,9 @@ async function refreshPorts(restoreSaved=false){
   for(const role of ['gnss','rns','rns2']){
     const hidden=$(role+'-port-input'),source=$(role+'-source'),savedPort=preferences.json('rns.connection')?.[role]?.port,live=state.live.ports?.[role],stored=preferences.get(`rns.instrument.${role}.source`),legacy=role==='gnss'?preferences.get('rns.gnss.source'):null,previous=source.value;
     hidden.replaceChildren(new Option('Выключено',''),...found.map(p=>new Option(`${p.name} · ${p.description||'Последовательный порт'}`,p.name)));
-    source.replaceChildren(new Option('Выкл.',''),...found.map(p=>new Option(`${p.name} · ${p.description||'Последовательный порт'}`,'port:'+p.name)),...(role==='rns'||role==='gnss'?[new Option('Эмулятор','emulator')]:[]));
-    const currentValid=(previous==='emulator'&&(role==='gnss'||role==='rns'))||previous?.startsWith('port:')&&names.has(previous.slice(5));
-    const restored=restoreSaved&&!portsInitialized?[stored,legacy==='port'&&savedPort?'port:'+savedPort:null,live?'port:'+live:null,savedPort?'port:'+savedPort:null].find(value=>(value==='emulator'&&(role==='gnss'||role==='rns'))||value?.startsWith('port:')&&names.has(value.slice(5))):null;
+    source.replaceChildren(new Option('Выкл.',''),...found.map(p=>new Option(`${p.name} · ${p.description||'Последовательный порт'}`,'port:'+p.name)),...(['rns','rns2','gnss'].includes(role)?[new Option('Эмулятор','emulator')]:[]));
+    const currentValid=(previous==='emulator'&&['gnss','rns','rns2'].includes(role))||previous?.startsWith('port:')&&names.has(previous.slice(5));
+    const restored=restoreSaved&&!portsInitialized?[stored,legacy==='port'&&savedPort?'port:'+savedPort:null,live?'port:'+live:null,savedPort?'port:'+savedPort:null].find(value=>(value==='emulator'&&['gnss','rns','rns2'].includes(role))||value?.startsWith('port:')&&names.has(value.slice(5))):null;
     source.value=currentValid?previous:(previous?'':restored||'');settingsSource(role,false);
   }
   for(const [id,key] of [['settings-emulator-transmit','transmit'],['settings-emulator-receive','receive']]){const select=$(id),previous=select.value||preferences.get('rns.emulator.'+key)||'';select.replaceChildren(new Option('Только внутри приложения',''),...found.map(p=>new Option(`${p.name} · ${p.description||'Последовательный порт'}`,p.name)));select.value=names.has(previous)?previous:'';}
@@ -525,7 +528,7 @@ async function poll(){
 }
 async function init(){
   try{if(!new URL(location.href).searchParams.get('view'))switchView('map');await window.scenariosUI.start();await refreshProject();document.querySelectorAll('[data-initialize]').forEach(b=>b.disabled=false);await fillModel(state.project.model);for(const role of ['gnss','rns','rns2'])$(`settings-${role}-input-datum`).value=state.project.model[role+'_datum']||(role==='gnss'?'wgs84':'sk42');const saved=preferences.json('rns.connection');if(saved?.gnss&&saved?.rns&&saved?.mapping){['gnss','rns','rns2'].forEach(role=>{if(saved[role])['baud','bits','parity','stop'].forEach(k=>$(role+'-'+k).value=saved[role][k]);});$('sentence').value=saved.mapping.sentence; $('lp1-field').value=saved.mapping.lp1;$('lp2-field').value=saved.mapping.lp2;$('time-field').value=saved.mapping.time;$('tolerance').value=saved.tolerance;}$('gnss-source').value='';$('rns-source').value='';settingsSource('gnss',false);settingsSource('rns',false);await refreshPorts(false);for(const role of ['gnss','rns','rns2']){const source=preferences.get(`rns.instrument.${role}.source`);if(source&&[...$(`${role}-source`).options].some(option=>option.value===source)){$(`${role}-source`).value=source;settingsSource(role,false);}}
-  drawClouds([]);await window.navigationUI.init();await window.workflowUI.init();initMapDisplay();await window.emulatorUI.init();await loadLogSettings();refreshEmulatorRoutes();const view=new URL(location.href).searchParams.get('view');switchView(['map','points','measurement','calculator','geodesic','track-analysis'].includes(view)?view:'map');poll();
+  drawClouds([]);await window.navigationUI.init();initialMapView=window.navigationUI.getMapView();await window.workflowUI.init();initMapDisplay();await window.emulatorUI.init();await loadLogSettings();refreshEmulatorRoutes();const view=new URL(location.href).searchParams.get('view');switchView(['map','points','measurement','calculator','geodesic','track-analysis'].includes(view)?view:'map');poll();
   }catch(error){notice('Не удалось загрузить проект: '+error.message,true);}
 }
 init();
@@ -560,7 +563,7 @@ window.trackAnalysisUI=(()=>{
  const raw=[['utc','Время UTC'],['gnss_view_lat','ГНСС широта'],['gnss_view_lon','ГНСС долгота'],['rns_view_lat','РНС 1 широта'],['rns_view_lon','РНС 1 долгота'],['lp1','РНС 1 ЛП1, мкс'],['lp2','РНС 1 ЛП2, мкс'],['rns2_view_lat','РНС 2 широта'],['rns2_view_lon','РНС 2 долгота'],['rns2_lp1','РНС 2 ЛП1, мкс'],['rns2_lp2','РНС 2 ЛП2, мкс']];
  const titleFor=title=>title.replace(/РНС [12]/g,match=>instrumentName(match==='РНС 1'?'rns':'rns2'));
  const PAGE=500;let ready=false,result=null,work='',shown=0,revision=0,timer=null,pending=false,refreshing=false,trackSignature='';
- const fmt=(value,digits=3)=>value==null?'—':typeof value==='number'?value.toFixed(digits).replace('.',','):String(value);
+ const fmt=(value,digits=3)=>value==null?'—':typeof value==='number'?new Intl.NumberFormat(window.InterfacePreferences?.locale||'en-GB',{minimumFractionDigits:digits,maximumFractionDigits:digits,useGrouping:false}).format(value):String(value);
  const selected=()=>fields.filter(([key])=>el('trackproc-field-'+key).checked);
  function columns(){return raw.concat(selected());}
  function mode(key){return el(key.startsWith('gnss_')?'trackproc-gnss-format':'trackproc-rns-format').value;}

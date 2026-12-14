@@ -287,7 +287,7 @@ function autoDetectCoordFormat(str){const s=String(str||'');if(/″|″|''/.test
    visible.addEventListener('click',event=>event.stopPropagation());
    visible.addEventListener('change',()=>{if(layer.id==='base'){preferences.set('map-base-layer-visible',String(visible.checked));renderGeometry();return;}run(()=>mutate(next=>{next.layers.find(l=>l.id===layer.id).visible=visible.checked;}));});
    const eyeGlyph=document.createElement('span');eyeGlyph.innerHTML='<svg viewBox="0 0 24 16" aria-hidden="true"><path d="M1 8s5-7 11-7 11 7 11 7-5 7-11 7S1 8 1 8Z"/><circle cx="12" cy="8" r="3"/></svg>';eyeLabel.append(visible,eyeGlyph);
-   const name=document.createElement('span');name.className='layer-name-label';name.textContent=layer.name;
+   const name=document.createElement('span');name.className='layer-name-label';if(layer.id==='base')name.dataset.interfaceText='true';name.textContent=layer.name;
    row.append(handle,eyeLabel,name);
    row.addEventListener('click',()=>{layerManagerSelected=layer.id;selectedLayer=layer.id;selectedRoute='';selectedPoint=null;render();});
    list.append(row);

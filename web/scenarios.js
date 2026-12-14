@@ -28,7 +28,7 @@ window.scenariosUI=(()=>{
     return true;
   }
   const label=(text,className='')=>{const span=document.createElement('span');span.textContent=text;span.title=text;span.className=className;return span;};
-  function date(value){const time=new Date(value||NaN);return Number.isNaN(time.getTime())?'—':time.toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).replace(',','');}
+  function date(value){const time=new Date(value||NaN);return Number.isNaN(time.getTime())?'—':time.toLocaleString(window.InterfacePreferences?.locale||'en-GB',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).replace(',','');}
   function status(id,text,failed=false){el(id).textContent=text;el(id).classList.toggle('success',!!text&&!failed);}
   async function run(button,statusId,fn){
     if(busy)return;

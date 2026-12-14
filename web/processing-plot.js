@@ -2,7 +2,9 @@
 'use strict';
 window.ProcessingPlot=(()=>{
  const INK='#172d40',MUTED='#5a6f7e',GRID='#e6edf0',AXIS='#c3cfd6',FONT='10px Segoe UI, Arial, sans-serif';
- const comma=s=>String(s).replace('.',',').replace('-','−');
+ const translated=s=>window.InterfacePreferences?.t(String(s))||String(s);
+ const drawText=(context,value,...args)=>context.fillText(translated(value),...args);
+ const comma=s=>(window.InterfacePreferences?.locale==='ru-RU'?String(s).replace('.',','):String(s)).replace('-','−');
  function ticks(lo,hi,count){const span=hi-lo;if(!(span>0))return [lo];const raw=span/Math.max(1,count),p=10**Math.floor(Math.log10(raw)),u=raw/p,step=(u>5?10:u>2?5:u>1?2:1)*p,out=[];for(let v=Math.ceil(lo/step-1e-9)*step;v<=hi+step*1e-9;v+=step)out.push(Math.abs(v)<step*1e-9?0:v);return out;}
  const STEPS=[1,2,5,10,15,30,60,120,300,600,900,1800,3600,7200,10800,21600,43200,86400,172800,432000,864000,2592000,7776000,31536000];
  function timeTicks(lo,hi,count){const need=(hi-lo)/1000/Math.max(1,count),step=(STEPS.find(s=>s>=need)||STEPS.at(-1))*1000,out=[];for(let v=Math.ceil(lo/step)*step;v<=hi;v+=step)out.push(v);return out;}
@@ -26,9 +28,10 @@ window.ProcessingPlot=(()=>{
    box.append(head,this.canvas);
    this.observer=new ResizeObserver(()=>this.draw());this.observer.observe(box);
    if(this.link)this.link.add(this);
+   this.onLanguage=()=>this.draw();window.addEventListener('interface-preferences-changed',this.onLanguage);
    this.events();this.draw();
   }
-  destroy(){this.observer.disconnect();this.link?.delete(this);}
+  destroy(){window.removeEventListener('interface-preferences-changed',this.onLanguage);this.observer.disconnect();this.link?.delete(this);}
   extent(){
    let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;const inX=this.view&&this.view.x;
    for(const s of this.o.series){for(let i=0;i<s.x.length;i++){const x=s.x[i],y=s.y[i],z=s.y2?s.y2[i]:y;if(!Number.isFinite(x)||!Number.isFinite(y))continue;if(!s.noExtent){if(x<x0)x0=x;if(x>x1)x1=x;}if(inX&&(x<inX[0]||x>inX[1]))continue;if(s.noExtentY)continue;if(y<y0)y0=y;if(y>y1)y1=y;if(z<y0)y0=z;if(z>y1)y1=z;}if(s.type==='bar'&&s.x.length){x0=Math.min(x0,s.x[0]-s.step/2);x1=Math.max(x1,s.x[s.x.length-1]+s.step/2);if(y0>0)y0=0;}}
@@ -61,22 +64,22 @@ window.ProcessingPlot=(()=>{
    const ny=Math.max(2,Math.round(plotH/38)),nx=Math.max(2,Math.round(plotW/(this.o.xType==='time'?95:80)));
    const yt=ticks(...this.f.y,ny),ys=yt.length>1?yt[1]-yt[0]:1;
    g.textAlign='right';g.textBaseline='middle';
-   for(const v of yt){const y=Math.round(this.py(v))+.5;g.strokeStyle=v===0&&!this.o.categories?AXIS:GRID;g.beginPath();g.moveTo(l,y);g.lineTo(w-r,y);g.stroke();g.fillStyle=MUTED;if(!this.o.hideY)g.fillText(label(v,ys),l-5,y);}
+   for(const v of yt){const y=Math.round(this.py(v))+.5;g.strokeStyle=v===0&&!this.o.categories?AXIS:GRID;g.beginPath();g.moveTo(l,y);g.lineTo(w-r,y);g.stroke();g.fillStyle=MUTED;if(!this.o.hideY)drawText(g,label(v,ys),l-5,y);}
    g.textAlign='center';g.textBaseline='top';
-   if(this.o.categories){const every=Math.ceil(this.o.categories.length/Math.max(1,plotW/70));this.o.categories.forEach((name,i)=>{if(i%every)return;g.fillStyle=MUTED;g.fillText(name.length>14?name.slice(0,13)+'…':name,this.px(i),this.hh-b+5);});}
-   else if(this.o.logX){const [a,z]=this.f.x;for(let k=Math.floor(Math.log10(a));k<=Math.ceil(Math.log10(z));k++)for(const u of [1,3]){const v=u*10**k;if(v<a||v>z)continue;const x=Math.round(this.px(v))+.5;g.strokeStyle=GRID;g.beginPath();g.moveTo(x,t);g.lineTo(x,this.hh-b);g.stroke();g.fillStyle=MUTED;g.fillText(this.o.xFormat?this.o.xFormat(v):label(v,v),x,this.hh-b+5);}}
-   else{const xt=this.o.xType==='time'?timeTicks(...this.f.x,nx):ticks(...this.f.x,nx),xs=xt.length>1?xt[1]-xt[0]:1,span=this.f.x[1]-this.f.x[0];for(const v of xt){const x=Math.round(this.px(v))+.5;g.strokeStyle=this.o.equal&&v===0?AXIS:GRID;g.beginPath();g.moveTo(x,t);g.lineTo(x,this.hh-b);g.stroke();g.fillStyle=MUTED;g.fillText(this.o.xType==='time'?clock(v,span):label(v,xs),x,this.hh-b+5);}}
+   if(this.o.categories){const every=Math.ceil(this.o.categories.length/Math.max(1,plotW/70));this.o.categories.forEach((name,i)=>{if(i%every)return;name=translated(name);g.fillStyle=MUTED;drawText(g,name.length>14?name.slice(0,13)+'…':name,this.px(i),this.hh-b+5);});}
+   else if(this.o.logX){const [a,z]=this.f.x;for(let k=Math.floor(Math.log10(a));k<=Math.ceil(Math.log10(z));k++)for(const u of [1,3]){const v=u*10**k;if(v<a||v>z)continue;const x=Math.round(this.px(v))+.5;g.strokeStyle=GRID;g.beginPath();g.moveTo(x,t);g.lineTo(x,this.hh-b);g.stroke();g.fillStyle=MUTED;drawText(g,this.o.xFormat?this.o.xFormat(v):label(v,v),x,this.hh-b+5);}}
+   else{const xt=this.o.xType==='time'?timeTicks(...this.f.x,nx):ticks(...this.f.x,nx),xs=xt.length>1?xt[1]-xt[0]:1,span=this.f.x[1]-this.f.x[0];for(const v of xt){const x=Math.round(this.px(v))+.5;g.strokeStyle=this.o.equal&&v===0?AXIS:GRID;g.beginPath();g.moveTo(x,t);g.lineTo(x,this.hh-b);g.stroke();g.fillStyle=MUTED;drawText(g,this.o.xType==='time'?clock(v,span):label(v,xs),x,this.hh-b+5);}}
    g.strokeStyle=AXIS;g.strokeRect(l+.5,t+.5,plotW-1,plotH-1);
-   if(this.o.xLabel){g.fillStyle=MUTED;g.fillText(this.o.xLabel,l+plotW/2,this.hh-12);}
+   if(this.o.xLabel){g.fillStyle=MUTED;drawText(g,this.o.xLabel,l+plotW/2,this.hh-12);}
    g.save();g.beginPath();g.rect(l,t,plotW,plotH);g.clip();
    for(const band of this.o.bands||[]){g.fillStyle=band.color||'#125c7812';const x0=band.x?this.px(band.x[0]):l,x1=band.x?this.px(band.x[1]):w-r,y1=band.y?this.py(band.y[0]):this.hh-b,y0=band.y?this.py(band.y[1]):t;g.fillRect(x0,y0,x1-x0,y1-y0);}
    for(const s of this.o.series)this.paint(s);
    for(const e of this.o.shapes||[]){g.strokeStyle=e.color;g.lineWidth=e.width||1.5;g.setLineDash(e.dash||[]);g.beginPath();for(let k=0;k<=72;k++){const a=k/72*2*Math.PI,u=e.major*Math.cos(a),v=e.minor*Math.sin(a),n=e.north+u*Math.cos(e.angle)-v*Math.sin(e.angle),x=e.east+u*Math.sin(e.angle)+v*Math.cos(e.angle);k?g.lineTo(this.px(x),this.py(n)):g.moveTo(this.px(x),this.py(n));}g.stroke();g.setLineDash([]);}
-   for(const h of this.o.lines||[]){if(!Number.isFinite(h.y))continue;const y=this.py(h.y);g.strokeStyle=h.color||INK;g.lineWidth=1;g.setLineDash(h.dash||[4,3]);g.beginPath();g.moveTo(l,y);g.lineTo(w-r,y);g.stroke();g.setLineDash([]);if(h.name){g.font=FONT;const tw=g.measureText(h.name).width;g.fillStyle='#ffffffd9';g.fillRect(w-r-tw-9,y-13,tw+7,12);g.fillStyle=INK;g.textAlign='right';g.textBaseline='bottom';g.fillText(h.name,w-r-5,y-2);}}
+   for(const h of this.o.lines||[]){if(!Number.isFinite(h.y))continue;const y=this.py(h.y);g.strokeStyle=h.color||INK;g.lineWidth=1;g.setLineDash(h.dash||[4,3]);g.beginPath();g.moveTo(l,y);g.lineTo(w-r,y);g.stroke();g.setLineDash([]);if(h.name){g.font=FONT;const tw=g.measureText(translated(h.name)).width;g.fillStyle='#ffffffd9';g.fillRect(w-r-tw-9,y-13,tw+7,12);g.fillStyle=INK;g.textAlign='right';g.textBaseline='bottom';drawText(g,h.name,w-r-5,y-2);}}
    if(this.drag){const d=this.drag;g.fillStyle=d.mode==='exclude'?'#a12e371f':'#125c781f';g.strokeStyle=d.mode==='exclude'?'#a12e37':'#125c78';const y0=d.full?t:Math.min(d.y0,d.y1),hh=d.full?plotH:Math.abs(d.y1-d.y0);g.fillRect(Math.min(d.x0,d.x1),y0,Math.abs(d.x1-d.x0),hh);g.strokeRect(Math.min(d.x0,d.x1)+.5,y0+.5,Math.abs(d.x1-d.x0),hh);}
    if(this.hover&&!this.drag){const h=this.hover;g.lineWidth=1;g.strokeStyle='#5a6f7e88';g.beginPath();if(!this.o.equal&&!this.o.scatter){g.moveTo(Math.round(this.px(h.x))+.5,t);g.lineTo(Math.round(this.px(h.x))+.5,this.hh-b);}g.stroke();for(const p of h.points||[]){g.beginPath();g.arc(this.px(p.x),this.py(p.y),4.5,0,7);g.fillStyle='#fff';g.fill();g.beginPath();g.arc(this.px(p.x),this.py(p.y),3.5,0,7);g.fillStyle=p.color;g.fill();}}
    g.restore();
-   if(this.o.series.every(s=>!s.x.length||![...s.y].some(Number.isFinite))){g.fillStyle=MUTED;g.textAlign='center';g.textBaseline='middle';g.font='12px Segoe UI, Arial, sans-serif';g.fillText(this.o.empty||'Нет данных для этого графика',l+plotW/2,t+plotH/2);}
+   if(this.o.series.every(s=>!s.x.length||![...s.y].some(Number.isFinite))){g.fillStyle=MUTED;g.textAlign='center';g.textBaseline='middle';g.font='12px Segoe UI, Arial, sans-serif';drawText(g,this.o.empty||'Нет данных для этого графика',l+plotW/2,t+plotH/2);}
   }
   paint(s){
    const g=this.g,n=s.x.length,[vx0,vx1]=this.f.x;g.globalAlpha=s.alpha||1;g.strokeStyle=g.fillStyle=s.color;

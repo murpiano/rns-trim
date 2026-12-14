@@ -82,7 +82,7 @@ class Capture:
             opened, roles = [], []
             try:
                 if not config.get('demo') and (not config.get('emulator') or config.get('physical_gnss')):
-                    source_roles = ('gnss', 'rns2') if config.get('physical_gnss') else ('gnss', 'rns', 'rns2')
+                    source_roles = (('gnss',) if config.get('rns2_emulated') else ('gnss', 'rns2')) if config.get('physical_gnss') else ('gnss', 'rns', 'rns2')
                     names = [config.get(k, {}).get('port', '').strip() for k in source_roles]
                     active_names = [name.casefold() for name in names if name]
                     if not active_names:

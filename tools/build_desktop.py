@@ -24,6 +24,8 @@ for wheel in (CACHE/'wheels').glob('*.whl'):
     with zipfile.ZipFile(wheel) as z:z.extractall(site)
 (python/'python312._pth').write_text('python312.zip\n.\nLib/site-packages\nimport site\n')
 project=resources/'project'
+if project.exists(): shutil.rmtree(project)
+project.mkdir(parents=True, exist_ok=True)
 for directory in ('web','calibration','vendor'):
     shutil.copytree(ROOT/directory,project/directory,dirs_exist_ok=True,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
 (project/'dist').mkdir(exist_ok=True);shutil.copy2(ROOT/'dist/geofactor.html',project/'dist/geofactor.html');shutil.copy2(ROOT/'dist/geodesic.html',project/'dist/geodesic.html')
@@ -31,3 +33,9 @@ for name in ('requirements.txt',):shutil.copy2(ROOT/name,project/name)
 print('Windows app:',exe)
 print('Development sources:',source)
 print('Bundled fallback includes app + calculator + offline map; measurements stay in their existing storage.')
+
+# Brand the executable as well as window and shortcut icons.
+subprocess.run([str(OUT / 'resources/python/python.exe'),
+    subprocess.check_output(['wslpath', '-w', str(ROOT / 'tools/set_windows_icon.py')], text=True).strip(),
+    subprocess.check_output(['wslpath', '-w', str(OUT / 'CalibrationRNS.exe')], text=True).strip(),
+    subprocess.check_output(['wslpath', '-w', str(ROOT / 'desktop/icon.ico')], text=True).strip()], check=True)

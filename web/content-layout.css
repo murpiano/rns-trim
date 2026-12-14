@@ -1,0 +1,39 @@
+/* Application chrome stays fixed while each workspace scales independently. */
+.desktop-shell .app-header,.desktop-shell .app-header>.tabs,.desktop-shell .header-actions,.desktop-shell .brand,.desktop-shell .work-name{-webkit-app-region:drag;app-region:drag;user-select:none}
+.desktop-shell .app-header button,.desktop-shell .app-header a,.desktop-shell .app-header input,.desktop-shell .app-header select{-webkit-app-region:no-drag;app-region:no-drag}
+.workspace-app main>section{--content-scale:1}
+.workspace-app main>section:not([hidden]){width:100%;flex-shrink:0}
+.map-data-strip{zoom:calc(1 / var(--content-scale,1))}
+[data-scalable-panel]{--panel-scale:1;flex-shrink:0}
+.panel-scale-handle{position:absolute!important;right:1px!important;bottom:1px!important;width:16px!important;height:16px!important;min-width:16px!important;min-height:16px!important;padding:0!important;margin:0!important;border:0!important;border-radius:0!important;background:linear-gradient(135deg,transparent 50%,currentColor 50%,currentColor 57%,transparent 57%,transparent 70%,currentColor 70%,currentColor 77%,transparent 77%)!important;color:var(--muted,#6c8795)!important;opacity:.7;cursor:nwse-resize;touch-action:none;z-index:20;zoom:calc(1 / var(--panel-scale))}
+.panel-scale-handle:focus-visible{outline:2px solid var(--primary,#173846);outline-offset:1px;opacity:1}
+.workspace-app #measurement-view .receiver-grid{display:flex;align-items:flex-start;gap:8px;width:max-content;max-width:none;overflow:visible;max-height:none}
+.workspace-app #measurement-view .receiver{width:352px;min-width:352px;max-height:none;overflow:visible}
+.workspace-app #measurement-view .measurement-delta{width:242px;min-width:242px}
+.workspace-app .map-info-widgets{display:flex;flex-direction:column;align-items:flex-start;gap:5px}
+.workspace-app .map-info-widgets>[data-scalable-panel]{margin:0}
+.factor-embedded .result-panel[data-scalable-panel]{max-height:none;overflow:visible}
+.factor-embedded .section-heading .point-actions{display:flex;flex-wrap:wrap;gap:4px}
+
+.geodesic-app.factor-embedded .section-heading #pick-first-point{font:400 10px Segoe UI,Arial,sans-serif;min-height:23px;padding:2px 6px;border:1px solid var(--line);border-radius:3px;margin:0}
+.geodesic-app.factor-embedded .section-heading .point-actions{display:flex;flex-wrap:nowrap;gap:4px;align-items:center}
+.geodesic-app.factor-embedded .section-heading #use-current-position{margin:0}
+
+.rns-map-tools[data-scalable-panel]{padding-bottom:18px}
+
+/* Keep every resize grip reachable within the available workspace. */
+[data-scalable-panel]{max-height:var(--panel-available-height,calc(100vh - 100px))!important;overflow:auto!important;box-sizing:border-box;scrollbar-width:thin}
+.panel-scale-handle{position:sticky!important;display:block!important;float:none!important;margin:2px 0 0 auto!important;right:0!important;bottom:0!important;background:var(--panel,#fff)!important;color:var(--text,#173846)!important;opacity:1!important;flex-shrink:0}
+.panel-scale-handle svg{display:block;width:16px;height:16px;pointer-events:none}
+.workspace-app #measurement-view .receiver-grid{max-width:100%;overflow-x:auto;overflow-y:hidden}
+#track-analysis-view,#analysis-view{zoom:1!important}
+.brand .brand-mark{background:transparent;padding:0;overflow:hidden}
+.brand-mark img{display:block;width:100%;height:100%;object-fit:contain}
+.workspace-app .map-info-widgets{max-height:calc(100% - 40px);overflow:auto;scrollbar-width:thin}
+
+/* Grip stays at the panel's visible bottom-right corner while content scrolls. */
+.panel-scale-handle{position:absolute!important;right:2px!important;bottom:2px!important;margin:0!important;background:linear-gradient(135deg,transparent 50%,#9da4aa 50%)!important;color:transparent!important;width:12px!important;height:12px!important;min-width:12px!important;min-height:12px!important;z-index:30}
+[data-scalable-panel]{padding-bottom:18px!important}
+.panel-scale-handle{zoom:1!important}
+/* Embedded form button resets must not erase the resize affordance. */
+.panel-scale-handle::after{content:'';position:absolute;right:0;bottom:0;width:0;height:0;border:6px solid transparent;border-right-color:#9da4aa;border-bottom-color:#9da4aa;pointer-events:none}

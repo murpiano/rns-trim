@@ -4,7 +4,9 @@ window.MapDisplay=(()=>{
  const keys=['routes','points','rns','gnss-track','rns-track','rns2-track','ship'];
  const storage=key=>'map-show-'+(key==='rns'?'stations':key);
  const state=Object.fromEntries(keys.map(key=>[key,localStorage.getItem(storage(key))!=='false']));
- let labelState={checked:false,mixed:false,disabled:true},following=localStorage.getItem('map-follow-ship')!=='false',applying=false,ready=false,sequence=0,lastPosition='';
+ let labelState={checked:false,mixed:false,disabled:true},following=true,applying=false,ready=false,sequence=0,lastPosition='';
+ const follows={},tabLayers={},initialLayers={...state};let activeView='map';
+ function activate(view){tabLayers[activeView]={...state};activeView=view;Object.assign(state,tabLayers[view]||initialLayers);publish('init');following=follows[view]??true;sequence++;lastPosition='';window.navigationUI?.setFollowing(following);for(const checkbox of followControls)checkbox.checked=following;window.dispatchEvent(new Event('map-follow-changed'));if(ready)tick();}
  const subscribers=new Set(),followControls=new Set(),specificControls=new Map();
  const roles=['gnss','rns','rns2'];
  function shipSources(){let saved;try{saved=JSON.parse(localStorage.getItem('map-ship-sources'));}catch{}if(Array.isArray(saved)){const seen=new Set();const result=saved.filter(p=>p&&roles.includes(p.role)&&!seen.has(p.role)&&seen.add(p.role)).map(p=>({role:p.role,enabled:p.enabled!==false}));return result.concat(roles.filter(role=>!seen.has(role)).map(role=>({role,enabled:false})));}const legacy=localStorage.getItem('map-position-source')||'auto',order=legacy==='auto'?roles:legacy==='rns-model'?['rns']:legacy.split('+').filter(role=>roles.includes(role));return [...order,...roles.filter(role=>!order.includes(role))].map(role=>({role,enabled:order.includes(role)}));}
@@ -12,11 +14,22 @@ window.MapDisplay=(()=>{
  function publish(key='init'){applying=true;try{for(const update of subscribers)update(key);}finally{applying=false;}}
  function set(key,value){if(key==='labels'){window.navigationUI?.setTrackLabels(value).catch(error=>{window.notice?.(error.message,true);publish();});return;}if(!keys.includes(key)||state[key]===!!value)return;state[key]=!!value;localStorage.setItem(storage(key),String(!!value));if(key==='rns')localStorage.setItem('map-show-baselines',String(!!value));publish(key);}
  function labels(paths){const count=paths.filter(path=>path.show_label===true).length;const next={checked:paths.length>0&&count===paths.length,mixed:count>0&&count<paths.length,disabled:!paths.length};if(JSON.stringify(next)===JSON.stringify(labelState))return;labelState=next;publish('labels');}
- function follow(value){if(following===!!value)return;following=!!value;sequence++;lastPosition='';localStorage.setItem('map-follow-ship',String(following));window.navigationUI?.setFollowing(following);for(const checkbox of followControls)checkbox.checked=following;if(following)tick();}
+ function follow(value){if(following===!!value)return;following=!!value;sequence++;lastPosition='';follows[activeView]=following;window.navigationUI?.setFollowing(following);for(const checkbox of followControls)checkbox.checked=following;window.dispatchEvent(new Event('map-follow-changed'));if(following)tick();}
  async function tick(){
   if(!ready||!following)return;const view=document.querySelector('.tabs [data-view].active')?.dataset.view,controller=window.mapController?.(view),position=window.navigationUI?.shipPosition?.();if(!controller?.getMapView||!position)return;
   const current=controller.getMapView();if(!current)return;const layout=view==='measurement'?[...document.querySelectorAll('#measurement-view .receiver,#measurement-view .measurement-delta')].map(node=>{const r=node.getBoundingClientRect();return [r.left,r.top,r.width,r.height];}):null;const signature=JSON.stringify([view,position.lat,position.lon,layout,innerWidth,innerHeight]);if(signature===lastPosition)return;lastPosition=signature;const version=++sequence;
   let point=position;try{if(current.datum==='sk42')point=(await window.api('/api/map/convert',{points:[position],direction:'to-sk42'})).points[0];if(version===sequence&&following&&document.querySelector('.tabs [data-view].active')?.dataset.view===view)controller.setMapView({...current,...point,followShip:true});}catch(error){lastPosition='';console.error(error);}
+ }
+ function zoomTo(zoom){
+  if(!following)return false;
+  const view=document.querySelector('.tabs [data-view].active')?.dataset.view;
+  const controller=window.mapController?.(view),position=window.navigationUI?.shipPosition?.(),current=controller?.getMapView?.();
+  if(!position||!current)return false;
+  const version=++sequence;
+  const apply=point=>{if(version===sequence&&following){controller.setMapView({...current,...point,zoom,followShip:true});lastPosition=JSON.stringify([view,position.lat,position.lon,view==='measurement'?[...document.querySelectorAll('#measurement-view .receiver,#measurement-view .measurement-delta')].map(node=>{const r=node.getBoundingClientRect();return [r.left,r.top,r.width,r.height];}):null,innerWidth,innerHeight]);}};
+  if(current.datum==='sk42')window.api('/api/map/convert',{points:[position],direction:'to-sk42'}).then(result=>apply(result.points[0])).catch(console.error);
+  else apply(position);
+  return true;
  }
  function bindFollow(button){if(!button||button.dataset.followBound)return;const doc=button.ownerDocument,wrapper=doc.createElement('label'),checkbox=doc.createElement('input'),text=doc.createElement('span');wrapper.id=button.id;wrapper.dataset.followBound='true';wrapper.className='map-control map-ship-control ship-follow-control';checkbox.type='checkbox';checkbox.className='ship-follow-checkbox';checkbox.setAttribute('aria-label','Следить за судном');checkbox.checked=following;text.textContent='Судно';wrapper.append(checkbox,text);button.parentElement.classList.add('map-controls-toolbar');button.replaceWith(wrapper);followControls.add(checkbox);checkbox.addEventListener('change',()=>follow(checkbox.checked));}
 
@@ -32,5 +45,5 @@ window.MapDisplay=(()=>{
  }
  function start(){ready=true;window.navigationUI?.setFollowing(following);for(const checkbox of followControls)checkbox.checked=following;tick();setInterval(tick,500);}
  window.addEventListener?.('storage',event=>{if(specificControls.has(event.key)){for(const control of specificControls.get(event.key))if(control.checked!==(event.newValue!=='false')){control.checked=event.newValue!=='false';control.dispatchEvent(new control.ownerDocument.defaultView.Event('change'));}return;}if(event.key==='map-follow-ship'){follow(event.newValue!=='false');return;}const key=event.key==='map-show-baselines'?'rns':keys.find(key=>storage(key)===event.key);if(key)set(key,event.newValue!=='false');});
- return {shipSources,setShipSources,mount,bindFollow,set,labels,follow,start,get:key=>state[key],get following(){return following},get applying(){return applying},get ready(){return ready}};
+ return {zoomTo,activate,shipSources,setShipSources,mount,bindFollow,set,labels,follow,start,get:key=>state[key],get following(){return following},get applying(){return applying},get ready(){return ready}};
 })();
