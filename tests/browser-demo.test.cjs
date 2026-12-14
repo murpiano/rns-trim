@@ -16,6 +16,8 @@ test('browser demo keeps replay, recording, analysis and map edits isolated', {s
   assert.equal(data.works.works.length,1);
   assert.equal(data.track.sk42.rows.length,361);
   assert.ok(data.recordings.recordings.every(r=>r.demo));
+  assert.ok(data['grid/view'].cells.length>=3);
+  assert.equal(data['grid/tables'].tables.length,1);
   let clock=0;
   const store=()=>({setItem(){},getItem(){return null;}});
   const context={URL,Response,structuredClone,crypto,console,performance:{now:()=>clock},
@@ -31,6 +33,14 @@ test('browser demo keeps replay, recording, analysis and map edits isolated', {s
     const response=await context.fetch('/api/'+p,body?{body:JSON.stringify(body)}:{});
     return {ok:response.ok,value:await response.json()};
   };
+
+  const cell=data['grid/view'].cells[0];
+  const preview=await request('grid/cell',{cell:cell.cell});
+  assert.equal(preview.ok,true);
+  assert.equal(preview.value.values.lp1,cell.values.lp1);
+  const bounds=cell.bounds_sk42;
+  const picked=await request('grid/cell',{lat:bounds.reduce((s,p)=>s+p[0],0)/bounds.length,lon:bounds.reduce((s,p)=>s+p[1],0)/bounds.length});
+  assert.equal(picked.value.cell,cell.cell);
   let live=(await request('live')).value;
   assert.ok(live.running&&live.gnss.fix&&live.rns.reported_fix&&live.rns2.reported_fix);
   await request('logger/stop',{});

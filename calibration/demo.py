@@ -1,5 +1,9 @@
 """Reproducible, explicitly synthetic Kattegat scenario for exploring the UI."""
 import copy
+import base64
+import json
+import statistics
+from collections import defaultdict
 import gc
 from datetime import datetime, timedelta, timezone
 import math
@@ -10,7 +14,7 @@ import shutil
 from .coordinates import Coordinates
 from .geometry import DEFAULT_MODEL, Reference, SK42_GEODESIC
 from .navworkspace import MapWorkspace
-from . import scenarios
+from . import scenarios, grid_table
 
 TAG = 'kattegat-demo-v3'
 DESCRIPTION = 'Synthetic demonstration only. Fictional RNS stations and measurements; not for navigation.'
@@ -71,6 +75,7 @@ def populate(app):
         row.update(rns2_lp1=row['lp1'],rns2_lp2=row['lp2'],rns2_lat=fix['lat'],rns2_lon=fix['lon'],rns2_delta1=d1,rns2_delta2=d2,rns2_distance=fix['distance'],rns2_north=fix['north'],rns2_east=fix['east'])
         app.workflow.write(row,clock=i*60)
     app.workflow.command('stop')
+    add_correction_grid(app, record['id'])
     store=MapWorkspace(app.data);document=store.read()
     document.update(routes=[{'id':'demo-route','name':'Kattegat Demo Route','visible':True,'description':DESCRIPTION}],
                     points=points,paths=[{'id':'demo-track','name':'Kattegat Demo Track','session':record['id'],
@@ -84,6 +89,47 @@ def populate(app):
               'rns.emulator.rns.quantum':'0.04','rns.emulator.rns.bias1':'-0.12',
               'rns.emulator.rns.bias2':'0.08'}
     app.works.client_settings(app.work['id'],settings)
+
+
+def add_correction_grid(app, recording=None):
+    """Seed a synthetic table once; never replace the user's grid or choices."""
+    marker = 'kattegat-demo-grid-v1'
+    with app.workflow.db() as db:
+        if db.execute('SELECT 1 FROM work_options WHERE key=?', (marker,)).fetchone():
+            return
+    if app.workflow.tables()['tables'] or app.workflow.measured():
+        return
+    if recording is None:
+        if app.work.get('demo_template') != TAG:
+            return
+        paths = MapWorkspace(app.data).read()['paths']
+        recording = next((p.get('session') for p in paths if p['id'] == 'demo-track'), None)
+    if not recording:
+        return
+    rows = app.workflow.rows({'recordings': [recording]})
+    if not rows or not all(row.get('demo') for row in rows):
+        return
+    groups = defaultdict(list)
+    for row in rows:
+        if any(row.get(field) is None for field in ('gnss_lat', 'gnss_lon', 'delta1', 'delta2')):
+            continue
+        try:
+            key = app.workflow.grid.key(row['gnss_lat'], row['gnss_lon'])
+        except ValueError:
+            continue
+        groups[key].append(row)
+    if not groups:
+        return
+    cells = [{'cell': key, 'lp1': statistics.fmean(r['delta1'] for r in group),
+              'lp2': statistics.fmean(r['delta2'] for r in group),
+              'count': len(group), 'reliable': True} for key, group in sorted(groups.items())]
+    name = 'Kattegat Demo Corrections (synthetic)'
+    model = station_model()
+    content = grid_table.write(name, model['delay1'], model['delay2'], cells).encode()
+    app.workflow.table_import({'name': name, 'file': 'kattegat-demo-corrections.xml',
+                               'content': base64.b64encode(content).decode()})
+    with app.workflow.db() as db:
+        db.execute('INSERT INTO work_options VALUES (?, ?)', (marker, json.dumps(True)))
 
 
 def create(app):
