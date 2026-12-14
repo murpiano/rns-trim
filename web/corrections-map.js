@@ -58,6 +58,7 @@ window.correctionsMap=(()=>{
   const response=await fetch('/world-land.geojson');if(!response.ok)throw Error('Карта недоступна.');
   window.OfflineChart.base(map,{world:await response.json(),error:message=>el('grid-error').textContent=message});
   window.OfflineChart.scale(map,async(a,b)=>(await api('/api/map/convert',{vector:[{lat:a.lat,lon:a.lng},{lat:b.lat,lon:b.lng}],map_coordinates:true})).distance);
+  window.OfflineChart.controls(map,{menu:el('corrections-view').querySelector('.map-display-menu'),distance:async(a,b)=>(await api('/api/map/convert',{vector:[{lat:a.lat,lon:a.lng},{lat:b.lat,lon:b.lng}],map_coordinates:true})).distance});
   window.OfflineChart.cursorSettings(el('correction-cursor'));
   let cursorSequence=0;
   map.on('mousemove',event=>{const seq=++cursorSequence,p=event.latlng.wrap();window.navigationUI.showCursor({lat:p.lat,lon:p.lng},el('correction-cursor'),()=>seq===cursorSequence);});

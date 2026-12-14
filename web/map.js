@@ -693,6 +693,9 @@ function autoDetectCoordFormat(str){const s=String(str||'');if(/″|″|''/.test
   map=L.map('navigation-map',{attributionControl:false,zoomControl:false,preferCanvas:true,minZoom:1,maxZoom:19,worldCopyJump:true}).setView([58,24],5);L.control.zoom({position:'topright'}).addTo(map);window.OfflineChart.smoothZoom(map);
   const response=await fetch('/world-land.geojson');if(!response.ok)throw Error('Карта недоступна.');
   window.OfflineChart.base(map,{world:await response.json(),error});
+  window.OfflineChart.controls(map,{menu:el('map-view').querySelector('.map-display-menu'),distance:async(a,b)=>(await api('/api/map/convert',{vector:[{lat:a.lat,lon:a.lng},{lat:b.lat,lon:b.lng}],map_coordinates:true})).distance});
+
+
   routeRenderer=L.svg();layers=L.layerGroup().addTo(map);routeLayer=L.layerGroup().addTo(map);trackLayer=L.layerGroup().addTo(map);gridLayer=L.layerGroup().addTo(map);stationLayer=L.layerGroup().addTo(map);baselineLayer=L.layerGroup().addTo(map);editorDraftLayer=L.layerGroup().addTo(map);
   // Scale and cursor are converted at the WGS84 chart boundary, never in work data.
   window.OfflineChart.scale(map,async(a,b)=>(await api('/api/map/convert',{vector:[{lat:a.lat,lon:a.lng},{lat:b.lat,lon:b.lng}],map_coordinates:true})).distance);
@@ -721,7 +724,7 @@ function autoDetectCoordFormat(str){const s=String(str||'');if(/″|″|''/.test
   for(const id of ['map-sidebar','route-properties','waypoint-popup'])makeDraggable(el(id));
   window.OfflineChart.cursorSettings(el('map-cursor'));
   scenarioControls();emulatorControls();const linked=document.createElement('div');linked.className='map-linked-widgets';el('map-toolbar-actions').append(linked);linked.append(scenarioWidget,emulatorButton,emulatorPanel);syncScenarioWidget();emulatorPanel?.querySelectorAll('.map-emulator-label').forEach(node=>node.textContent=node.textContent.replace('=',''));
-  el('map-expand').addEventListener('click',()=>{const actions=el('map-toolbar-actions'),open=actions.hidden;actions.hidden=!open;el('map-expand').setAttribute('aria-expanded',String(open));el('map-expand').setAttribute('aria-label',open?'Свернуть инструменты карты':'Показать инструменты карты');});
+  el('map-expand').addEventListener('click',()=>el('map-tool-route').click());
   el('navigation-map').addEventListener('pointerdown',()=>{frontPopup=null;});
   el('map-tool-route').addEventListener('click',()=>{const panel=el('map-sidebar');if(!panel.hidden){if(popupIsFront(panel))sidebar(false);else bringToFront(panel);return;}page(['routes','points','tracks','layers'].includes(preferences.get('manager-last-tab'))?preferences.get('manager-last-tab'):'routes');});
   el('map-tool-point').addEventListener('click',()=>{page('points');el('map-coordinate').click();});
@@ -846,9 +849,11 @@ function autoDetectCoordFormat(str){const s=String(str||'');if(/″|″|''/.test
  async function setInstrumentAppearance(role,name,color){if(!doc?.display?.[role])return;await mutate(next=>{next.display[role].color=color;});fillDisplay();renderStations();}
  return {init,resize,setFollowing:setFollow,setTrackLabels,renderTrackOverlay:renderTracks,renderStationOverlay:renderStations,selectedShip,showSk42Cursor,instrumentPositions,positionTooltip,getMapView:()=>map?{lat:map.getCenter().lat,lon:map.getCenter().lng,zoom:map.getZoom(),datum:'wgs84'}:null,setMapView:view=>{if(map&&view){map.invalidateSize({pan:false});let center=L.latLng(view.lat,view.lon);
  if(view.followShip&&document.querySelector('.tabs [data-view].active')?.dataset.view==='measurement'){
-  const bounds=map.getContainer().getBoundingClientRect(),comparison=document.querySelector('.measurement-delta')?.getBoundingClientRect(),gnss=document.querySelector('.gnss-receiver')?.getBoundingClientRect()||document.querySelector('#measurement-view .receiver')?.getBoundingClientRect();
-  const right=Math.min(bounds.right,comparison?.left??bounds.right),top=Math.max(bounds.top,gnss?.bottom??bounds.top);
-  if(right-bounds.left>100&&bounds.bottom-top>100){const target=L.point((right-bounds.left)/2,(top+bounds.bottom)/2-bounds.top),offset=map.getSize().divideBy(2).subtract(target);center=map.unproject(map.project(center,view.zoom).add(offset),view.zoom);}
+  const bounds=map.getContainer().getBoundingClientRect();
+  const panels=[...document.querySelectorAll('#measurement-view .receiver,#measurement-view .measurement-delta')].filter(node=>node.getClientRects().length);
+  const left=Math.max(bounds.left,...panels.map(node=>node.getBoundingClientRect().right));
+  // Place the tracked position halfway between the RNS panel and the chart edge.
+  if(bounds.right-left>80){const target=L.point((left+bounds.right)/2-bounds.left,bounds.height/2),offset=map.getSize().divideBy(2).subtract(target);center=map.unproject(map.project(center,view.zoom).add(offset),view.zoom);}
  }
  map.setView(center,view.zoom,{animate:false});}},refreshStations,showRns,selectRns,live,receiverPositions,layersList,showCursor,refreshGrid,showGrid,workChanged,workCleared,savedRoutes,openRouteManager,setInstrumentAppearance,setEmulatorEnabled,askConfirmation,widgetShortcut,shipPosition:()=>{if(!ship)return null;const p=ship.getLatLng();return {lat:p.lat,lon:p.lng};},shipCourse:()=>shipHeading,shipSpeed:()=>trackPlayback.active?Number(el('map-emulator-speed')?.value):lastFix?.sog??lastLive?.dead_reckoning?.sog??null,isTrackPlayback:()=>trackPlayback.active,isTrackPlaybackMoving:()=>trackPlayback.active&&!trackPlayback.paused,isTrackMode:()=>!!(currentPath()&&!trackPending(currentPath())&&!trackRecording(currentPath())&&!['running','paused'].includes(window.emulatorUI?.status?.().status))};
 })();

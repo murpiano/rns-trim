@@ -79,10 +79,55 @@ window.OfflineChart=(()=>{
  }
  /* The chart of the "Карта" tab. `transform` moves [lon,lat] of fetched coast into the datum of the page;
     `detail` replaces the fetched coast in a standalone file. */
+ function placeLabels(map,transform=null){
+  const layer=L.layerGroup().addTo(map),measure=document.createElement('canvas').getContext('2d');
+  const places=(window.ChartLabels||[]).map(([lat,lon,ru,en,zoom,kind])=>{
+   const point=transform?transform([lon,lat]):[lon,lat];
+   return {lat:point[1],lon:point[0],ru,en,zoom,kind};
+  });
+  const update=()=>{
+   layer.clearLayers();
+   const zoom=map.getZoom();if(zoom<6)return;
+   const bounds=map.getBounds(),size=map.getSize(),boxes=[];
+   const language=window.InterfacePreferences?.get().language||'ru';
+   for(const place of places){
+    if(zoom<place.zoom)continue;
+    // Repeat labels in the visible world copy near the antimeridian.
+    const lon=place.lon+360*Math.round((map.getCenter().lng-place.lon)/360);
+    if(!bounds.contains([place.lat,lon]))continue;
+    const pos=map.latLngToContainerPoint([place.lat,lon]),sea=place.kind==='sea';
+    const name=language==='en'?place.en:place.ru;
+    measure.font=sea?'italic 17px Georgia':'11px "Segoe UI", Arial';
+    const width=measure.measureText(name).width+(sea?name.length*3:0)+10,height=sea?28:20;
+    const box={left:pos.x-5,top:pos.y-5,right:pos.x+width,bottom:pos.y+height};
+    if(box.right>size.x||box.bottom>size.y||boxes.some(b=>box.left<b.right&&box.right>b.left&&box.top<b.bottom&&box.bottom>b.top))continue;
+    boxes.push(box);
+    const text=document.createElement('span');text.textContent=name;text.setAttribute('translate','no');
+    L.marker([place.lat,lon],{icon:L.divIcon({className:sea?'chart-sea-label':'chart-place-label',html:text,iconSize:null}),interactive:false,keyboard:false}).addTo(layer);
+   }
+  };
+  map.on('moveend zoomend resize',update);
+  window.addEventListener('interface-preferences-changed',update);
+  map.once('unload',()=>window.removeEventListener('interface-preferences-changed',update));
+  update();
+ }
  function base(map,{world,detail=null,transform=null,files=true,error=()=>{}}){
+  placeLabels(map,transform);
   const overview=create(map,{world,copies:[0]});let wrapped=null;
-  const images=files?[-360,0,360].map(offset=>L.imageOverlay('/world-land-flat.png',[[-LIMIT,-180+offset],[LIMIT,180+offset]],{pane:'worldLand',interactive:false})):[];
-  const raster=L.layerGroup(images);let rasterReady=false,rasterFailed=!files;
+  const repaint=()=>{
+   const css=getComputedStyle(map.getContainer()),style={color:css.getPropertyValue('--chart-coast').trim(),fillColor:css.getPropertyValue('--chart-land').trim()};
+   Object.assign(paint,style);map.getContainer().style.background=css.getPropertyValue('--chart-water').trim();
+   const recolor=layer=>{if(layer.setStyle)layer.setStyle(style);};
+   overview.eachLayer(recolor);wrapped?.eachLayer(recolor);
+   for(const layer of [globalLayer,coastLayer,zoomPreview])if(layer)recolor(layer);
+   update();
+  };
+  window.addEventListener('interface-preferences-changed',repaint);
+  map.once('unload',()=>window.removeEventListener('interface-preferences-changed',repaint));
+
+  const rasterPalette=getComputedStyle(map.getContainer()).getPropertyValue('--chart-land').trim()==='#a9ad50';
+  const images=files&&rasterPalette?[-360,0,360].map(offset=>L.imageOverlay('/world-land-flat.png',[[-LIMIT,-180+offset],[LIMIT,180+offset]],{pane:'worldLand',interactive:false})):[];
+  const raster=L.layerGroup(images);let rasterReady=false,rasterFailed=!files||!rasterPalette;
   images[1]?.once('load',()=>{rasterReady=true;update();});
   images[1]?.once('error',()=>{rasterFailed=true;update();});
   map.createPane('highCoast');map.getPane('highCoast').style.zIndex=245;map.getPane('highCoast').style.pointerEvents='none';
@@ -110,7 +155,7 @@ window.OfflineChart=(()=>{
   }
   function update(){
    const size=map.getSize();if(zoomPreview||!size.x||!size.y)return;
-   const view=map.getBounds(),zoom=map.getZoom(),high=zoom>=8&&view.getWest()>=7&&view.getEast()<=33&&view.getSouth()>=52&&view.getNorth()<=67;
+   const view=map.getBounds(),zoom=map.getZoom(),high=zoom>=5&&view.getWest()>=7&&view.getEast()<=33&&view.getSouth()>=52&&view.getNorth()<=67;
    if(zoom<=4){
     if(!rasterFailed)show(raster);
     if(rasterReady){hide(overview);hide(wrapped);}else showOverview(view);
@@ -119,11 +164,11 @@ window.OfflineChart=(()=>{
    }
    hide(raster);
    if(high&&!coastSelect&&!coastLoading&&!highFailed)coastLoading=source('/baltic-coast-full.geojson').then(select=>{coastSelect=shifted(select);update();}).catch(e=>{highFailed=true;error(e.message);});
-   if(zoom>=6&&!globalSelect&&!globalLoading)globalLoading=(files?source('/world-land-10m.geojson').catch(()=>detail?null:source('/baltic.geojson')):Promise.resolve(null)).then(select=>{globalSelect=select?shifted(select):local();update();}).catch(e=>error(e.message));
+   if(zoom>=5&&!globalSelect&&!globalLoading)globalLoading=(files?source('/world-land-10m.geojson').catch(()=>detail?null:source('/baltic.geojson')):Promise.resolve(null)).then(select=>{globalSelect=select?shifted(select):local();update();}).catch(e=>error(e.message));
    if(high&&coastSelect){
     [coastLayer,coastCoverage]=replace(coastLayer,coastSelect,'highCoast',coastCoverage);
     hide(globalLayer);hide(overview);hide(wrapped);
-   }else if(zoom>=6&&globalSelect){
+   }else if(zoom>=5&&globalSelect){
     [globalLayer,globalCoverage]=replace(globalLayer,globalSelect,'detailLand',globalCoverage);
     hide(coastLayer);hide(overview);hide(wrapped);
    }else{showOverview(view);hide(globalLayer);hide(coastLayer);}
@@ -165,6 +210,32 @@ window.OfflineChart=(()=>{
   map.on('moveend resize',update);map.whenReady(update);
  }
  /* Geometric-factor and geodesic pages: the same chart in SK-42, the datum of their inputs. */
+ function controls(map,{menu,distance}){
+ const display=window.parent!==window?window.parent.MapDisplay:window.MapDisplay;
+ map.getContainer().classList.add('rns-chart');map.getContainer().parentElement.classList.add('rns-chart-frame');menu.classList.add('rns-layer-popup');
+  const tools=L.control({position:'topright'});
+  tools.onAdd=()=>{
+   const node=L.DomUtil.create('div','rns-map-tools');
+   L.DomEvent.disableClickPropagation(node);L.DomEvent.disableScrollPropagation(node);
+   const icon=path=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+path+'"/></svg>';
+   const button=(name,html,action)=>{const b=document.createElement('button');b.type='button';b.title=name;b.setAttribute('aria-label',name);b.innerHTML=html;b.onclick=action;node.append(b);return b;};
+   const follow=button('Следить за судном',icon('m12 2 7 17-7-4-7 4Z'),()=>{display?.follow(!display.following);syncFollow();});
+   const syncFollow=()=>follow.setAttribute('aria-pressed',String(display?.following??true));syncFollow();
+   node.append(document.createElement('hr'));
+   button('Приблизить','+',()=>map.zoomIn());button('Отдалить','−',()=>map.zoomOut());
+   node.append(document.createElement('hr'));
+
+   const layers=button('Слои карты',icon('m2 8 10-5 10 5-10 5Z M2 12l10 5 10-5 M2 16l10 5 10-5'),()=>{menu.open=!menu.open;});
+   layers.setAttribute('aria-expanded','false');menu.addEventListener('toggle',()=>layers.setAttribute('aria-expanded',String(menu.open)));
+   let measuring=false,points=[],generation=0;const marks=L.layerGroup().addTo(map);
+   const ruler=button('Измерить расстояние',icon('m3 16 13-13 5 5L8 21Z M8 11l3 3m0-6 3 3m0-6 3 3'),()=>{measuring=!measuring;generation++;points=[];marks.clearLayers();ruler.setAttribute('aria-pressed',String(measuring));map.getContainer().style.cursor=measuring?'crosshair':'';});
+   ruler.setAttribute('aria-pressed','false');
+   map.on('click',async event=>{if(!measuring)return;if(points.length===2){points=[];marks.clearLayers();}points.push(event.latlng);L.circleMarker(event.latlng,{radius:4,color:'#173846',fillColor:'#fff',fillOpacity:1}).addTo(marks);if(points.length!==2)return;const version=++generation;const line=L.polyline(points,{color:'#173846',weight:2,dashArray:'6 5'}).addTo(marks);try{const result={distance:await distance(points[0],points[1])};if(version===generation&&measuring)line.bindTooltip((result.distance/1852).toFixed(2)+' мор. мили',{permanent:true}).openTooltip();}catch(e){console.error(e);}});
+   document.addEventListener('keydown',e=>{if(e.key==='Escape'){menu.open=false;if(measuring)ruler.click();}});
+   map.on('moveend',syncFollow);return node;
+  };tools.addTo(map);
+
+ }
  function sk42Map(id,G){
   const map=L.map(id,{attributionControl:false,zoomControl:false,minZoom:1,maxZoom:19,worldCopyJump:true}).setView([58,24],5);
   L.control.zoom({position:'topright'}).addTo(map);smoothZoom(map);
@@ -174,6 +245,7 @@ window.OfflineChart=(()=>{
   cursorSettings(cursor);
   map.on('mousemove',event=>{const p=event.latlng.wrap();if(window.parent!==window&&window.parent.navigationUI){window.parent.navigationUI.showSk42Cursor({lat:p.lat,lon:p.lng},cursor);return;}cursor.textContent='Курсор СК-42 · '+text(p.lat)+' '+text(p.lng);});
   map.on('mouseout',()=>{cursor.dataset.cursorRevision=String((Number(cursor.dataset.cursorRevision)||0)+1);cursor.textContent='Курсор —';});
+  controls(map,{menu:document.querySelector('.map-display-menu'),distance:(a,b)=>G.geod.Inverse(a.lat,a.lng,b.lat,b.lng).s12});
   return map;
  }
  function trackLabelPlacement(map,points){
@@ -218,5 +290,5 @@ window.OfflineChart=(()=>{
   });
   line.on('mouseout remove',()=>{pointer=null;if(frame){cancelAnimationFrame(frame);frame=0;}});
  }
- return {receiverPane,shipIcon,cursorSettings,create,smoothZoom,viewport,source,base,scale,sk42Map,bindTrackTime,bindPointInfo,trackLabelPlacement,drawTrackLabel,limits:[[-LIMIT,-180],[LIMIT,180]]};
+ return {controls,placeLabels,receiverPane,shipIcon,cursorSettings,create,smoothZoom,viewport,source,base,scale,sk42Map,bindTrackTime,bindPointInfo,trackLabelPlacement,drawTrackLabel,limits:[[-LIMIT,-180],[LIMIT,180]]};
 })();

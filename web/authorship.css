@@ -1,0 +1,170 @@
+
+  .mp-signature-zone {
+    /* Same footprint as the plaque, not bigger — but never transformed
+       itself. The lift below moves only the inner .mp-signature, so a
+       stationary cursor can never be nudged out from under the hover
+       target; the hover only ends when the pointer actually moves away. */
+    display: inline-block;
+  }
+
+  .mp-signature {
+    box-sizing: border-box;
+    display: inline-flex;
+    position: relative;
+    z-index: 0;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 1px 16px;
+    border: 1px solid color-mix(in srgb, currentColor 9%, transparent);
+    border-radius: 8px;
+    background: #eae7df;
+    color: #272925;
+    box-shadow: 0 2px 3px rgba(0, 0, 0, .08), 0 6px 15px rgba(0, 0, 0, .10);
+    font-family: Georgia, "Times New Roman", Times, serif;
+    font-size: 15px;
+    font-weight: 400;
+    letter-spacing: -.025em;
+    line-height: 1;
+    text-decoration: none;
+    white-space: nowrap;
+    vertical-align: middle;
+    -webkit-tap-highlight-color: transparent;
+    transition: transform 420ms cubic-bezier(.22, 1, .36, 1),
+                box-shadow 460ms cubic-bezier(.22, 1, .36, 1);
+  }
+
+  /* Keep the same fixed palette even if the host styles links on hover,
+     focus or after visiting them. */
+  .mp-signature:is(:link, :visited, :hover, :focus, :active) {
+    background-color: #eae7df;
+    color: #272925;
+  }
+
+  .mp-signature__label { display: inline-block; color: #272925; }
+  .mp-signature__label strong { font-weight: 700; color: #272925; }
+  .mp-signature__name {
+    position: relative;
+    display: inline-block;
+    transform-origin: 7% 48%;
+    transform: rotate(0deg);
+    /* The angle is spring-driven in JS, including after pointerleave. */
+    will-change: transform;
+  }
+  .mp-signature__contact {
+    position: absolute;
+    right: 2px;
+    top: 2px;
+    width: 1px;
+    height: 1px;
+    pointer-events: none;
+  }
+
+  .mp-signature__mark {
+    display: block;
+    flex: 0 0 auto;
+    width: 36px;
+    height: 41px;
+    /* The cat silhouette and piano bed are always strictly black — not
+       theme-adjustable. Only the plaque background and the text color are. */
+    color: #000;
+    /* The reaching paw must be able to cross the gap above the name. */
+    overflow: visible;
+  }
+
+  .mp-signature__mark .mp-cat--idle,
+  .mp-signature__mark .mp-cat--hello {
+    transform-origin: 50% 50%;
+    transition: opacity 700ms cubic-bezier(.45, 0, .25, 1);
+  }
+
+  .mp-signature__mark .mp-cat--idle { opacity: 1; }
+  .mp-signature__mark .mp-cat--hello { opacity: 0; }
+  .mp-cat--piano-static { pointer-events: none; }
+  .mp-cat--piano-whites { fill: #fff; }
+  .mp-cat--paw {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 180ms ease;
+  }
+  .mp-signature--paw-visible .mp-cat--paw { opacity: 1; }
+  /* Paw pads are concealed while the cat leans on the signature. When it
+     swats, their ivory silhouettes remain legible against its black body. */
+  .mp-cat--pads { opacity: 0; transition: opacity 100ms ease-out; }
+  .mp-signature--hunt .mp-cat--pads { opacity: 1; }
+  .mp-cat--lift-void { opacity: 0; transition: opacity 220ms ease; }
+  .mp-signature--paw-visible .mp-cat--lift-void { opacity: 1; }
+  .mp-cat--eyes { opacity: 0; transition: opacity 200ms ease; }
+  .mp-signature--eyes-on .mp-cat--eyes { opacity: 1; }
+  .mp-eye-track-l, .mp-eye-track-r { transition: transform 95ms ease-out; }
+
+  /* Hover/focus: lift immediately. The perimeter glow and eye breathing are
+     driven by JS (attack -> synced loop -> release-from-current-value), not
+     CSS keyframes, so pointerleave can decay smoothly from wherever the
+     cycle currently is instead of snapping. */
+  .mp-signature-zone:hover .mp-signature,
+  .mp-signature-zone:focus-within .mp-signature {
+    transform: translateY(-2px);
+  }
+
+  .mp-signature__glow {
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    box-shadow: 0 0 10px 2.5px rgba(216, 178, 92, .5);
+    opacity: 0;
+    pointer-events: none;
+    z-index: -1;
+  }
+
+  .mp-signature--awake .mp-cat--idle { opacity: 0; }
+
+  .mp-signature--awake .mp-cat--hello { opacity: 1; }
+
+  /* Angry eyes keep their full glow, but stop breathing. Presentation
+     attributes set by JS below always lose to these CSS declarations. */
+  .mp-signature--hunt .mp-eye-l,
+  .mp-signature--hunt .mp-eye-r {
+    x: 32.5px; y: 50.5px; width: 13px; height: 13px;
+    rx: 6.5px; ry: 6.5px;
+    fill: #ff6257;
+    filter: drop-shadow(0 0 1.5px #ff4545) drop-shadow(0 0 4px #e92727);
+  }
+  .mp-signature--hunt .mp-eye-r { x: 60.5px; }
+
+  .mp-signature:focus-visible {
+    outline: 2px solid #272925;
+    outline-offset: 4px;
+  }
+
+  .mp-signature:active,
+  .mp-signature:active .mp-eye-l,
+  .mp-signature:active .mp-eye-r {
+    animation: none;
+  }
+
+  .mp-signature:active {
+    transform: translateY(-1px) scale(.98);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .10), 0 3px 8px rgba(0, 0, 0, .09);
+    transition-duration: 130ms, 180ms;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .mp-signature,
+    .mp-signature__mark .mp-cat--idle,
+    .mp-signature__mark .mp-cat--hello,
+    .mp-signature__name,
+    .mp-cat--paw,
+    .mp-cat--pads,
+    .mp-cat--lift-void,
+    .mp-cat--eyes,
+    .mp-eye-track-l,
+    .mp-eye-track-r { transition: none; }
+    .mp-signature-zone:hover .mp-signature,
+    .mp-signature-zone:focus-within .mp-signature,
+    .mp-signature:active { transform: none; animation: none; }
+    .mp-signature--eyes-on,
+    .mp-signature--eyes-on .mp-eye-l,
+    .mp-signature--eyes-on .mp-eye-r { animation: none; }
+  }

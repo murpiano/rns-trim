@@ -23,7 +23,7 @@ coast['crs_note']='SK-42; converted offline from WGS84 via inverse EPSG:5044; ov
 (source/'world-coast.js').write_text('window.GeoFactorWorldCoast='+(source/'world-land-sk42.geojson').read_text()+';\n')
 def build(template,target_name,scripts,styles):
     html=(source/template).read_text(encoding='utf-8')
-    for href,path in [('../web/style.css',ROOT/'web/style.css'),('../web/map-controls.css',ROOT/'web/map-controls.css'),('../vendor/leaflet/leaflet.css',ROOT/'vendor/leaflet/leaflet.css'),*[(name,source/name) for name in styles]]:
+    for href,path in [('../web/style.css',ROOT/'web/style.css'),('../web/map-controls.css',ROOT/'web/map-controls.css'),('../web/preferences.css',ROOT/'web/preferences.css'),('../vendor/leaflet/leaflet.css',ROOT/'vendor/leaflet/leaflet.css'),*[(name,source/name) for name in styles]]:
         html=html.replace(f'<link rel="stylesheet" href="{href}">','<style>\n'+path.read_text(encoding='utf-8')+'\n</style>')
     for name in scripts:
         script=(source/name).read_text(encoding='utf-8').replace('</script','<\\/script')
@@ -35,6 +35,6 @@ def build(template,target_name,scripts,styles):
     target=ROOT/'dist'/target_name;target.parent.mkdir(exist_ok=True);target.write_text(html,encoding='utf-8')
     print(f'Built {target.relative_to(ROOT)} ({target.stat().st_size:,} bytes)')
 
-common=('vendor/geographiclib-geodesic.min.js','math.js','../vendor/leaflet/leaflet.js','../web/chart-base.js','world-coast.js','coast.js')
+common=('../web/preferences.js','vendor/geographiclib-geodesic.min.js','math.js','../vendor/leaflet/leaflet.js','../web/chart-labels.js','../web/chart-base.js','world-coast.js','coast.js')
 build('index.html','geofactor.html',(*common,'map.js','example.js','coordinate-input.js','app.js'),('style.css',))
 build('geodesic.html','geodesic.html',(*common,'coordinate-input.js','geodesic-math.js','scenario-layer.js','geodesic.js'),('style.css','geodesic.css'))

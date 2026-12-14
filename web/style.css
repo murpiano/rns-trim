@@ -22,7 +22,7 @@ body.map-mode main{max-width:none;padding:18px 24px}.map-mode .page-title{displa
 .phase-history-panel{padding:16px;margin-top:16px}.grid-cell-label{font-size:12px;line-height:1.3}
 @media(max-width:600px){.tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px}.tab{text-align:left;min-width:0;overflow-wrap:anywhere;padding-bottom:8px;font-size:12px}.app-header{flex-wrap:wrap}.header-actions{margin-left:auto}}
 
-:root{--chart-water:#aec5ec;--chart-land:#a9ad50;--chart-coast:#777b37;--chart-grid:#526d90}
+:root{--chart-water:#a7c6e2;--chart-land:#abb77d;--chart-coast:#66774f;--chart-grid:#526d90}
 
 #calculator-frame{display:block;width:100%;height:calc(100dvh - 240px);min-height:760px;border:0;background:var(--background)}body.calculator-mode .page-title{display:none}.tabs{flex-wrap:wrap}@media(max-width:700px){#calculator-frame{min-height:1150px}}
 
@@ -1264,3 +1264,79 @@ select{width:max-content!important;max-width:100%!important;flex:0 1 auto!import
 .workspace-app #measurement-view .instrument-map-controls .map-display-menu{width:140px;min-width:140px;max-width:140px;box-sizing:border-box}
 
 #corrections-map .grid-cell-label .grid-lp1,#corrections-map .grid-cell-label .grid-lp2{font-weight:600}
+
+/* Approved identity; the existing workspace layout remains unchanged. */
+.workspace-app .app-header{height:48px;min-height:48px;background:#fff}
+.workspace-app .brand{display:flex;align-items:center;gap:11px;color:#173846}
+.workspace-app .brand .brand-mark{display:grid;place-items:center;width:34px;height:34px;border-radius:9px;background:#173846;color:#fff}
+.workspace-app .brand .brand-mark svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.3}
+.workspace-app .brand>b{font:700 22px Bahnschrift,'Segoe UI',sans-serif;letter-spacing:-.5px}
+.workspace-app .brand>b>span{font-weight:400;margin-left:4px;color:#4b6d79}
+.chart-place-label{white-space:nowrap;font:11px 'Segoe UI',Arial,sans-serif;color:#304f57;text-shadow:0 1px 3px #f7f8e9,0 -1px 3px #f7f8e9,1px 0 3px #f7f8e9}
+.chart-sea-label{white-space:nowrap;font:italic 17px Georgia,serif;letter-spacing:3px;color:#486b8b;opacity:.8;transform:rotate(-18deg)}
+.workspace-app .rns-map-tools{display:flex;flex-direction:column;gap:3px;padding:5px;margin:20px!important;background:#fff;border:1px solid #fff;border-radius:8px;box-shadow:0 3px 14px #143d5420}
+.workspace-app .rns-map-tools button{width:36px;height:36px;min-height:36px;display:grid;place-items:center;padding:0;border:0;border-radius:5px;background:#fff;color:#173846;font:400 25px 'Segoe UI',sans-serif;cursor:pointer}
+.workspace-app .rns-map-tools button svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.workspace-app .rns-map-tools button[aria-pressed=true]{background:#173846;color:#fff}
+.workspace-app .rns-map-tools button:hover{background:#e3eff0;color:#087e86}
+.workspace-app .rns-map-tools button:focus-visible{outline:2px solid #087e86;outline-offset:2px}
+.rns-map-tools hr{border:0;border-top:1px solid #e3eaed;margin:3px 4px}
+.workspace-app #map-view .map-floating-tools{right:80px}
+.workspace-app #map-view .map-floating-tools #map-follow{display:none}
+.workspace-app #map-view .map-display-menu{right:80px;top:170px}
+.workspace-app #map-view .map-display-menu:not([open]){display:none}
+.workspace-app #map-view .leaflet-control-zoom{display:none}
+.workspace-app:has(#track-analysis-view:not([hidden])) .rns-map-tools{display:none}
+
+.workspace-app #map-view .leaflet-top.leaflet-right{top:0}
+
+/* Header tabs and compact instrument workspace. */
+.workspace-app .app-header>.tabs{margin:0 12px;height:100%;align-items:center;gap:16px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:thin;-webkit-app-region:no-drag;app-region:no-drag}
+.workspace-app .app-header>.tabs .tab{height:100%;display:flex;align-items:center;padding:0;flex-shrink:0}
+.workspace-app .app-header .brand{flex-shrink:0}
+#map-baltic,#correction-world{display:none!important}
+.workspace-app #map-view .map-display-menu,.workspace-app #measurement-view>.map-display-menu{position:absolute;top:20px;right:80px;z-index:750;max-height:calc(100% - 40px);overflow:auto}
+.workspace-app #measurement-view>.map-display-menu:not([open]){display:none}
+.workspace-app #measurement-view .leaflet-control-zoom{display:none}
+.workspace-app #measurement-view .leaflet-top.leaflet-right{top:0;z-index:700}
+.workspace-app #measurement-view:not([hidden]){padding-left:190px;padding-right:85px}
+.workspace-app #measurement-view .measurement-controls{width:174px}
+.workspace-app #measurement-view .receiver-grid{grid-template-columns:minmax(240px,320px) minmax(180px,220px) minmax(240px,320px);gap:8px;max-width:876px;max-height:calc(100% - 12px);overflow:auto}
+.workspace-app #measurement-view .receiver{aspect-ratio:auto;min-height:0;max-height:520px;padding:8px;gap:3px}
+.workspace-app #measurement-view .receiver .channel-head{padding-bottom:4px}
+.workspace-app #measurement-view .receiver-cloud{grid-template-columns:minmax(100px,1fr) minmax(115px,1fr);grid-template-areas:'title title' 'controls stats' 'radar radar';gap:3px 6px}
+.workspace-app #measurement-view .radar{max-height:120px;max-width:120px}
+.workspace-app #measurement-view .measurement-delta{padding:7px}
+@media(max-width:1100px){.workspace-app #measurement-view:not([hidden]){padding-left:130px}.workspace-app #measurement-view .measurement-controls{width:114px}.workspace-app #measurement-view .receiver-grid{grid-template-columns:minmax(220px,1fr) 175px minmax(220px,1fr)}.workspace-app .app-header>.tabs{gap:12px;margin:0 8px}}
+@media(max-width:700px){.workspace-app .app-header{flex-wrap:nowrap}.workspace-app .app-header>.tabs{display:flex}.workspace-app #measurement-view:not([hidden]){padding-left:0;padding-top:100px}.workspace-app #measurement-view .measurement-controls{width:174px}.workspace-app #measurement-view .receiver-grid{max-height:calc(100% - 8px)}}
+
+/* Navy navigation widgets; existing track controls retain their layout. */
+.workspace-app .map-toolbar,.workspace-app #map-toolbar-actions .map-scenario-widget,.workspace-app #map-toolbar-actions .map-emulator-panel,.workspace-app .map-info-widget,.workspace-app #map-ship-widget{background:#173846;border-color:#365767;color:#e5eff3}
+.workspace-app .map-info-widget summary,.workspace-app #map-ship-widget summary,.workspace-app .map-toolbar .map-tool,.workspace-app #map-toolbar-actions .map-scenario-widget>button{color:#e5eff3}
+.workspace-app #map-ship-widget .map-ship-content,.workspace-app .map-info-widget>div{border-color:#365767}
+.workspace-app #map-ship-widget select,.workspace-app #map-toolbar-actions .map-emulator-row input,.workspace-app #map-toolbar-actions .map-emulator-row select,.workspace-app #map-toolbar-actions .map-emulator-datetime input{background:#102b38;border-color:#4b6b7b;color:#fff}
+.workspace-app #map-toolbar-actions .map-scenario-actions button,.workspace-app #map-toolbar-actions .map-emulator-actions button{background:#244a5c;border-color:#4b6b7b}
+.workspace-app #map-toolbar-actions .map-scenario-actions button:hover:not(:disabled),.workspace-app .map-toolbar .map-tool:hover{background:#315c6e;color:#fff}
+.workspace-app #map-toolbar-actions .map-scenario-widget.track-unconfigured{filter:none;opacity:1}
+.workspace-app .map-toolbar #map-expand{display:none}
+.workspace-app .map-toolbar #map-tool-emulator{display:none}
+.workspace-app #measurement-view .measurement-controls{display:none}
+.workspace-app .app-header>.tabs #map-tool-settings{color:inherit}
+
+/* Align the instrument group to the chart edge; let RNS fit its content. */
+.workspace-app #measurement-view:not([hidden]){padding-left:0;padding-top:0}
+.workspace-app #measurement-view .rns-receiver{height:auto;max-height:none;overflow:visible}
+
+/* Slightly larger instrument panels; preserve the free chart area on the right. */
+.workspace-app #measurement-view .receiver-grid{grid-template-columns:minmax(240px,352px) minmax(180px,242px) minmax(240px,352px);max-width:962px}
+.workspace-app #measurement-view .gnss-receiver{max-height:572px}
+@media(max-width:1100px){.workspace-app #measurement-view .receiver-grid{grid-template-columns:minmax(220px,1fr) 190px minmax(220px,1fr)}}
+
+/* Shared map bounds when instrument panels overlay the chart. */
+.workspace-app #measurement-view:not([hidden]){scrollbar-gutter:auto;overflow:hidden;border:1px solid transparent;padding-bottom:24px}
+.workspace-app #measurement-view #navigation-map{inset:0 0 24px;height:auto}
+.workspace-app #measurement-view>.map-data-strip{position:absolute;bottom:0;left:0;right:0;height:24px;box-sizing:border-box;z-index:700;margin:0}
+.workspace-app #measurement-view>.map-info-widgets{bottom:30px}
+.workspace-app #measurement-view:not([hidden]){border:0}
+.workspace-app #measurement-view>.map-info-widgets{position:absolute;left:8px;bottom:30px}
+.workspace-app #corrections-view{position:relative}

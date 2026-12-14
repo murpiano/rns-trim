@@ -6,7 +6,7 @@
  const inputs=embedded?{editor:(prefix,title)=>groups[prefix].editor(prefix,title),readPosition:prefix=>groups[prefix].readPosition(prefix),setPosition:(prefix,point)=>groups[prefix].setPosition(prefix,point)}:shared;
  async function convert(point,toSk42){const state=await (await fetch('/api/state')).json(),response=await fetch('/api/map/convert',{method:'POST',headers:{'Content-Type':'application/json',...(state.work?.id?{'X-Work-Id':state.work.id}:{})},body:JSON.stringify({points:[point],...(toSk42?{direction:'to-sk42'}:{})})}),data=await response.json();if(!response.ok)throw Error(data.error||'Не удалось пересчитать координаты.');return data.points[0];}
  if(embedded)document.addEventListener('keydown',event=>window.parent.navigationUI?.widgetShortcut?.(event));
- const fmt=(v,d=3)=>new Intl.NumberFormat('ru-RU',{minimumFractionDigits:d,maximumFractionDigits:d}).format(v);
+ const fmt=(v,d=3)=>new Intl.NumberFormat(window.InterfacePreferences?.locale||'ru-RU',{minimumFractionDigits:d,maximumFractionDigits:d}).format(v);
  const signed=v=>v==null?'—':(Math.abs(v)<.0005?'0,000':(v>0?'+':'−')+fmt(Math.abs(v)))+' м';
  if(new URL(location.href).searchParams.get('embedded')==='1')document.body.classList.add('factor-embedded');
  specs.forEach(spec=>$(spec.prefix+'-editor').replaceWith(inputs.editor(spec.prefix,spec.title)));
