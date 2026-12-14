@@ -25,7 +25,7 @@ from .emulator import Emulator
 
 ROOT = Path(__file__).resolve().parent.parent
 # Requests that make sense before a scenario is chosen.
-WITHOUT_WORK = {'/api/runtime', '/api/works', '/api/works/create', '/api/works/update', '/api/works/open', '/api/works/archive', '/api/works/restore', '/api/works/order', '/api/works/duplicate', '/api/works/client-settings', '/api/live', '/api/live/stop', '/api/ports'}
+WITHOUT_WORK = {'/api/works/demo', '/api/runtime', '/api/works', '/api/works/create', '/api/works/update', '/api/works/open', '/api/works/archive', '/api/works/restore', '/api/works/order', '/api/works/duplicate', '/api/works/client-settings', '/api/live', '/api/live/stop', '/api/ports'}
 NO_WORK = 'Сначала выберите сценарий.'
 
 
@@ -239,6 +239,11 @@ class Application:
         if path == '/api/works/client-settings':
             key=str(data.get('id') if data is not None else query.get('id',[''])[0])
             return {'settings':self.works.client_settings(key,data.get('settings') if data is not None else None)}
+        if path == '/api/works/demo':
+            from .demo import create
+            with self.lock:
+                key=create(self)
+            return self.works.overview(self.work)|{'id':key}
         if path == '/api/works/create':
             key=self.works.create(data)['id']
             return self.works.overview(self.work)|{'id':key}

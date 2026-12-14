@@ -2,6 +2,8 @@
 (()=>{
 'use strict';
 const english={
+ "Демо Каттегат": "Kattegat demo",
+ "Демонстрационный сценарий готов.": "Demo scenario is ready.",
  "О проекте": "About",
  "Приложение для работы с радионавигационными системами и сравнения их показаний с ГНСС.": "An application for working with radio navigation systems and comparing their measurements with GNSS.",
  "Карта, маршруты и точки: положение судна, запись треков, слои и измерение расстояний.": "Map, routes and waypoints: vessel position, track recording, layers and distance measurement.",
@@ -734,7 +736,7 @@ const english={
 const key='rns-trim-interface',root=document.documentElement;
 const read=()=>{try{return JSON.parse(localStorage.getItem(key)||'{}');}catch{return {};}};
 let settings=read();
-const normalize=value=>({language:value.language==='en'?'en':'ru',theme:value.theme==='dark'?'dark':'light'});
+const normalize=value=>({language:value.language==='ru'?'ru':'en',theme:value.theme==='dark'?'dark':'light'});
 settings=normalize(settings);
 const originals=new WeakMap(),attributes=new WeakMap();
 const excluded='script,style,textarea,output,code,pre,[translate="no"],.mp-signature-zone';

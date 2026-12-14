@@ -96,13 +96,14 @@ window.OfflineChart=(()=>{
     const lon=place.lon+360*Math.round((map.getCenter().lng-place.lon)/360);
     if(!bounds.contains([place.lat,lon]))continue;
     const pos=map.latLngToContainerPoint([place.lat,lon]),sea=place.kind==='sea';
+    if(place.kind==='city')L.circleMarker([place.lat,lon],{radius:2.5,color:'#fff',weight:1,fillColor:'#304f57',fillOpacity:1,interactive:false}).addTo(layer);
     const name=language==='en'?place.en:place.ru;
     measure.font=sea?'italic 17px Georgia':'11px "Segoe UI", Arial';
     const width=measure.measureText(name).width+(sea?name.length*3:0)+10,height=sea?28:20;
     const box={left:pos.x-5,top:pos.y-5,right:pos.x+width,bottom:pos.y+height};
     if(box.right>size.x||box.bottom>size.y||boxes.some(b=>box.left<b.right&&box.right>b.left&&box.top<b.bottom&&box.bottom>b.top))continue;
     boxes.push(box);
-    const text=document.createElement('span');text.textContent=name;text.setAttribute('translate','no');
+    const text=document.createElement('span');text.textContent=name;text.setAttribute('translate','no');if(place.kind==='city')text.style.paddingLeft='6px';
     L.marker([place.lat,lon],{icon:L.divIcon({className:sea?'chart-sea-label':'chart-place-label',html:text,iconSize:null}),interactive:false,keyboard:false}).addTo(layer);
    }
   };

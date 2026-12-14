@@ -39,7 +39,7 @@ window.scenariosUI=(()=>{
   function controls(){
     const work=find(selected);
     for(const id of ['scenario-choose','scenario-edit','scenario-duplicate','scenario-delete','scenario-export'])el(id).disabled=busy||!work;
-    for(const id of ['scenario-create','scenario-import','scenario-show-deleted','scenario-exit','scenario-create-save','scenario-create-close','scenario-create-cancel','scenario-deleted-close','works-close'])el(id).disabled=busy;
+    for(const id of ['scenario-create','scenario-demo','scenario-import','scenario-show-deleted','scenario-exit','scenario-create-save','scenario-create-close','scenario-create-cancel','scenario-deleted-close','works-close'])el(id).disabled=busy;
     el('scenario-restore').disabled=busy||!overview.deleted.some(item=>item.id===deletedSelected);
     el('works-close').hidden=!chosen();el('works-dialog').setAttribute('closedby',chosen()&&!busy?'closerequest':'none');
   }
@@ -182,6 +182,7 @@ window.scenariosUI=(()=>{
     clearOnOutsideClick(el('works-dialog'),()=>{selected='';selectRow(el('scenario-list'),'');});
     clearOnOutsideClick(el('scenario-deleted-dialog'),()=>{deletedSelected='';selectRow(el('scenario-deleted-list'),'');});
     const dialog=el('works-dialog');resizers();
+    el('scenario-demo').addEventListener('click',()=>run(el('scenario-demo'),'works-error',async()=>{const result=await api('/api/works/demo',{});apply(result);reveal(result.id);status('works-error','Демонстрационный сценарий готов.');}));
     el('scenario-create').addEventListener('click',create);el('scenario-edit').addEventListener('click',()=>{const work=find(selected);if(!work)return;el('scenario-create-dialog').dataset.editing=work.id;el('scenario-create-title').textContent='Параметры сценария';el('scenario-create-save').textContent='Сохранить';el('scenario-name').value=work.name;el('scenario-description').value=work.description||'';status('scenario-create-error','');openDialog('scenario-create-dialog');el('scenario-name').focus();});el('scenario-create-form').addEventListener('submit',submitCreate);
     for(const id of ['scenario-create-close','scenario-create-cancel'])el(id).addEventListener('click',()=>el('scenario-create-dialog').close());
     el('scenario-create-dialog').addEventListener('cancel',event=>{if(busy)event.preventDefault();});
