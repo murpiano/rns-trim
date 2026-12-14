@@ -40,3 +40,6 @@ __pycache__/
 # Private voyage archive and legacy compatibility paths
 /Данные/
 /test_2
+
+# Generated public browser demo
+/dist/browser-demo/

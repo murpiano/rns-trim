@@ -4366,6 +4366,9 @@ function text(value){
  }
   if(!result){
    const replacements=[
+    [/^Геометрический фактор (.+)\. Ожидаемая СКП места (.+) метра\.$/,(_,factor,rms)=>`Geometric factor ${factor}. Expected position RMS ${rms} m.`],
+    [/^При СКО каждой ЛП (.+) мкс и c = (.+) м\/мкс\. Локальная оценка\.$/,(_,sigma,speed)=>`For each LOP RMS ${sigma} µs and c = ${speed} m/µs. Local estimate.`],
+    [/^Расстояние (.+) м\. Направление (.+)$/,(_,distance,bearing)=>`Distance ${distance} m. Bearing ${text(bearing)}`],
     [/^Скорость воспроизведения изменена: ([\d.,]+)×\.$/,(_,speed)=>`Playback speed changed: ${speed.replace(',','.')}×.`],
     [/^Параметры эмуляции изменены: скорость ([\d.,]+) уз, время ([\d.,]+)×\.$/,(_,speed,scale)=>`Emulation settings changed: speed ${speed.replace(',','.')} kn, time ${scale.replace(',','.')}×.`],
     [/^(Маршрут|Трек|Слой|Точка)(?: «(.*)»)? (создан|создана|удалён|удалена|восстановлен|восстановлена|изменён|изменена)\.$/,(_,kind,name,action)=>`${english[kind]||kind}${name?' “'+name+'”':''} ${/создан/.test(action)?'created':/удал/.test(action)?'deleted':/восстанов/.test(action)?'restored':'updated'}.`],
