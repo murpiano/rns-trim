@@ -61,3 +61,9 @@ test('calculator result announcements are translated after calculation',()=>{
   'При СКО каждой ЛП 0.100 мкс и c = 299.530 м/мкс. Локальная оценка.',
   'Расстояние 100.000 м. Направление 180.000°'])assert(!/[А-Яа-яЁё]/.test(p.t(source)),source);
 });
+
+test('correction grids translate cell labels and preserve table names',()=>{
+ const p=load();
+ assert.equal(p.t('Текущий · Мои поправки · 4 кв. · 10 / 10 мкс'),'Current · Мои поправки · 4 cells · 10 / 10 µs');
+ for(const source of ['ЛП1 = +0,12','Границы СК-42: 56–57°N; 11–12°E.','5700N01100E · достоверные · Ctrl+клик: открыть','Исходный выбранный файл поправок; квадрат 5700N01100E; наблюдений 142.\n5700N01100E: +0,12 мкс'])assert(!/[А-Яа-яЁё]/.test(p.t(source)),source);
+});

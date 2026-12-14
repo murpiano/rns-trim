@@ -55,5 +55,32 @@ class DemoTests(unittest.TestCase):
                 self.assertTrue(app.workflow.file_path(stored).is_file())
                 self.assertTrue(app.active_rns_id())
                 self.assertEqual(app.capture.state['running'],False)
+                grid=app.api('/api/grid')
+                self.assertEqual(len(grid['tables']),1)
+                self.assertIn('synthetic',grid['tables'][0]['name'])
+                cells=app.workflow.table()['cells']
+                self.assertGreaterEqual(len(cells),3)
+                self.assertEqual(sum(cell['count'] for cell in cells),361)
+                self.assertTrue(all(.08<=c['lp1']<=.16 and -.11<=c['lp2']<=-.05 for c in cells))
+                view=app.api('/api/grid/view',{'lat':57.05,'lon':11.60,'map_coordinates':True})
+                self.assertEqual(len(view['cells']),len(cells))
+                self.assertTrue(all(c['reliable'] for c in view['cells']))
+                # Simulate the previous demo version: retain its recording and
+                # settings, remove only the newly added example grid and marker.
+                table=grid['tables'][0]['id']
+                app.workflow.table_remove({'id':table})
+                with app.workflow.db() as db:
+                    db.execute("DELETE FROM work_options WHERE key='kattegat-demo-grid-v1'")
+                app.open_work(original)
+                app.open_work(key)
+                self.assertEqual(len(app.workflow.tables()['tables']),1)
+                self.assertEqual(len(app.workflow.rows()),361)
+                self.assertEqual(app.works.client_settings(key),settings)
+                # Once seeded, deleting the demo table is a lasting user choice.
+                app.workflow.table_remove({'id':app.workflow.tables()['tables'][0]['id']})
+                app.open_work(original)
+                app.open_work(key)
+                self.assertEqual(app.workflow.tables()['tables'],[])
+
             finally:
                 app.close()

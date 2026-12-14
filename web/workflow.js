@@ -88,7 +88,7 @@ window.workflowUI=(()=>{
     if(select.dataset.signature!==signature){
       select.dataset.signature=signature;
       select.innerHTML='<option value="">Без файла — квадраты текущего этапа</option>'
-        +gridTables.map(t=>`<option value="${escapeHTML(t.id)}">${t.id===gridActive?'Текущий · ':''}${escapeHTML(t.name)} · ${t.count} кв. · ${format(t.delay1,false,1)} / ${format(t.delay2,false,1)} мкс</option>`).join('');
+        +gridTables.map(t=>`<option data-interface-label="true" value="${escapeHTML(t.id)}">${t.id===gridActive?'Текущий · ':''}${escapeHTML(t.name)} · ${t.count} кв. · ${format(t.delay1,false,1)} / ${format(t.delay2,false,1)} мкс</option>`).join('');
     }
     select.value=keep?previous:gridActive||'';select.dataset.active=gridActive||'';select.dataset.work=gridWork?.id||'';gridControls();
   }

@@ -151,6 +151,16 @@
       return {items:data[path].items.filter(part=>(body.items||[]).some(v=>v.recording===part.recording)).map(part=>{const after=(body.items.find(v=>v.recording===part.recording)||{}).after||0;const indices=part.id.map((id,i)=>id>after?i:-1).filter(i=>i>=0);return {...part,id:indices.map(i=>part.id[i]),columns:Object.fromEntries(Object.entries(part.columns).map(([k,v])=>[k,indices.map(i=>v[i])]))};})};
     }
     if(path==='grid/view')return data['grid/view'];
+    if(path==='grid/cell'){
+      const position=body.cell?null:(body.map_coordinates?convert(body,true):body);
+      const cell=data['grid/view'].cells.find(cell=>{
+        if(body.cell)return cell.cell===body.cell;
+        const lat=cell.bounds_sk42.map(p=>p[0]),lon=cell.bounds_sk42.map(p=>p[1]);
+        return position.lat>=Math.min(...lat)&&position.lat<Math.max(...lat)&&position.lon>=Math.min(...lon)&&position.lon<Math.max(...lon);
+      });
+      if(!cell)throw Error(language()?'В этой ячейке нет демонстрационных поправок.':'No demo corrections in this cell.');
+      return clone(cell);
+    }
     if(path==='geometry/uncertainty'){
       const model=data.state.model;
       const value=GeoFactor.calculate(body,['master','slave1','slave2'].map(k=>model[k]),body.sigma,model.speed);

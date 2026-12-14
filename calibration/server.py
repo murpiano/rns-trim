@@ -139,6 +139,9 @@ class Application:
         self.stop_reception()
         try:
             self._load(work)
+            if work.get('demo_template'):
+                from .demo import add_correction_grid
+                add_correction_grid(self)
             result=self.api('/api/state')
         except Exception:
             # A damaged scenario must not leave half of its state behind.
