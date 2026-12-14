@@ -1,15 +1,32 @@
-# RNS-Trim
+<h1><img src="resources/logo/rns-trim-logo.png" width="48" valign="middle" alt=""> RNS-Trim</h1>
+
+<img src="resources/screenshots/map-demo.png" width="100%" alt="RNS-Trim map with three synthetic receiver streams, active track recording, a vessel, route points and the Kattegat station triangle">
+
+---
 
 RNS-Trim helps users compare GNSS and radio navigation measurements on Windows PCs. Record routes and tracks, inspect positioning errors, and calculate regional corrections using offline maps.
 
 [![CI](https://github.com/murpiano/rns-trim/actions/workflows/ci.yml/badge.svg)](https://github.com/murpiano/rns-trim/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/badge/release-v0.1.0-blue)](https://github.com/murpiano/rns-trim/releases/tag/v0.1.0)
 
-[Download](https://github.com/murpiano/rns-trim/releases/tag/v0.1.0)&emsp;[Features](#what-you-can-do)&emsp;[Install](#install)&emsp;[Limitations](#rough-edges)
+[Download](https://github.com/murpiano/rns-trim/releases/tag/v0.1.0)&emsp;[Demo](https://murpiano.github.io/rns-trim/)
+
+[Features](#what-you-can-do)&emsp;[Install](#install)&emsp;[Limitations](#rough-edges)
 
 ## What you can do
 
 Configure serial inputs for one GNSS receiver and up to two RNS receivers, and compare their reported positions and lines of position. Create routes and record tracks, then inspect measurements and calculated differences in the analysis view. Configure RNS stations yourself, calculate the geometric factor and solve direct and inverse geodesic problems. Export track and analysis data to Excel-compatible files. An emulator can supply GNSS and RNS data for testing.
+
+### Try it in your browser
+
+Open the [Demo](https://murpiano.github.io/rns-trim/). It starts on the map with a vessel following the Kattegat route, three synthetic receiver streams and a recording in progress.
+
+1. Zoom or pan the map. Use **Layers** to show receiver tracks, route points and station baselines.
+2. Open **Instruments** to compare GNSS with either RNS receiver. Pause, resume or stop the sample run using the controls on the map.
+3. Open **Processing and analysis**, select **Kattegat Demo Track** or the current browser recording, and inspect position errors and line-of-position differences.
+4. Try **Geometric factor** and **Geodesic problem**, including picking coordinates on the map. **Settings** offers English/Russian and light/dark themes.
+
+The browser demo replays a fixed synthetic dataset; it does not connect to physical receivers or run an arbitrary edited route. Map edits and browser recordings are temporary: **Reset demo** reloads the example. For serial acquisition, custom scenarios, station changes and correction-table editing, use the desktop application.
 
 ## How it works
 
@@ -20,6 +37,10 @@ The Python backend reads instrument data and keeps recordings and scenario data 
 ### Maps and desktop window
 
 The interface displays routes, tracks, station geometry and current receiver positions on offline maps. The Windows desktop shell uses Electron and starts the local backend. The geometric factor and geodesic pages also have self-contained builds in `dist/`.
+
+### Browser demo
+
+GitHub Pages serves the same interface and offline chart assets. The demo build creates its dataset from `calibration/demo.py` in a temporary directory. Recorded sample analysis is calculated by the Python backend during the build; the browser selects the requested rows and calculates recording summaries. The standalone geometric factor and geodesic calculators run in the browser. No voyage archives or local measurement folders are included.
 
 ## Install
 
@@ -54,9 +75,20 @@ To run the Python and interface tests:
 
 ```bash
 python -m pip install pytest
-python -m pytest -q
+python -m unittest discover -s tests -p 'test_*.py'
 node --test tests/*.test.cjs
 ```
+
+To build and test the browser demo locally:
+
+```sh
+python tools/build_geofactor.py
+python tools/build_browser_demo.py
+node --test tests/browser-demo.test.cjs
+python -m http.server 8080 --directory dist
+```
+
+Open `http://localhost:8080/browser-demo/`. The `Browser demo` workflow builds and checks pull requests, then publishes `main` to GitHub Pages.
 
 The Kysaro workflow in `.github/workflows/kysaro.yml` checks commit and pull request messages; it does not run the application test suite.
 
@@ -67,6 +99,7 @@ The Kysaro workflow in `.github/workflows/kysaro.yml` checks commit and pull req
 | Configured serial ports | Read GNSS and RNS receiver measurements while acquisition is enabled. |
 | Local application data | Store scenarios, tracks, preferences and runtime logs. |
 | Files selected by the user | Import and export routes, station configurations and analysis results. |
+| Browser storage (demo) | Keep interface preferences on this device; scenario edits stay in the current page. |
 | Loopback network | Connect the desktop interface to its local measurement service. |
 | Desktop and Start menu | Create application shortcuts during installation. |
 
@@ -80,7 +113,7 @@ Windows 10 or 11, x64, for the packaged application. Real receivers may require 
 calibration/   Measurement, serial transport, recording and analysis backend
 web/           Main application interface and map
 geofactor/     Geometric factor and geodesic pages
-dist/          Self-contained HTML pages
+dist/          Self-contained calculators and generated browser-demo build
 desktop/       Electron shell and Windows installer sources
 vendor/        Bundled map dependencies
 tests/         Automated checks

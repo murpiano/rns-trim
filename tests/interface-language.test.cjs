@@ -54,3 +54,10 @@ test('message history translates event parameters and preserves object names',()
  p.apply({language:'en',theme:'light'});
  for(const [source,expected] of examples)assert.equal(p.t(source),expected);
 });
+
+test('calculator result announcements are translated after calculation',()=>{
+ const p=load();
+ for(const source of ['Геометрический фактор 1.214. Ожидаемая СКП места 36.364 метра.',
+  'При СКО каждой ЛП 0.100 мкс и c = 299.530 м/мкс. Локальная оценка.',
+  'Расстояние 100.000 м. Направление 180.000°'])assert(!/[А-Яа-яЁё]/.test(p.t(source)),source);
+});
