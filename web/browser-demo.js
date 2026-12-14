@@ -213,7 +213,7 @@
     const style=document.createElement('style');style.textContent='.demo-banner{position:fixed;bottom:0;left:0;right:0;height:30px;display:flex;align-items:center;gap:12px;padding:0 12px;background:var(--surface,#fff);color:var(--ink,#173947);border-top:1px solid var(--border,#d4e2e8);font:12px system-ui;z-index:2000}.demo-banner span{flex:1}.demo-banner button{font:inherit;padding:2px 8px}.demo-banner a{color:inherit}body.workspace-app{height:calc(100dvh - 30px)}';document.head.append(style);
     ready.catch(error=>{description.textContent=error.message;});
     const overview=setInterval(()=>{
-      if(!window.navigationUI?.getMapView())return;
+      if(!window.navigationUI?.getMapView()||typeof state==='undefined'||!state.live?.gnss?.fix)return;
       clearInterval(overview);
       for(const id of ['map-emulator-speed','live-emulator-speed','settings-emulator-speed']){const field=document.getElementById(id);if(field){field.readOnly=true;field.title=language()?'Скорость записана в демотреке; меняйте ускорение времени.':'Speed comes from the sample track; adjust the time multiplier.';}}
       window.navigationUI.setFollowing(false);
