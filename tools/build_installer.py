@@ -39,7 +39,8 @@ for directory in ('web', 'calibration', 'vendor'):
 (project / 'dist').mkdir(exist_ok=True)
 for name in ('geofactor.html', 'geodesic.html'):
     shutil.copy2(ROOT / 'dist' / name, project / 'dist' / name)
-shutil.copy2(ROOT / 'requirements.txt', project / 'requirements.txt')
+for name in ('requirements.txt', 'LICENSE'):
+    shutil.copy2(ROOT / name, project / name)
 
 # Brand the executable as well as window and shortcut icons.
 subprocess.run([str(STAGE / 'resources/python/python.exe'),

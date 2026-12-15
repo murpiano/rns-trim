@@ -4,11 +4,10 @@
 
 ---
 
-RNS-Trim is a Windows desktop application for calibrating radionavigation systems. Compare receiver measurements against a GNSS reference, assess positioning performance, and calculate regional signal propagation corrections.
+RNS-Trim is a Windows desktop application for calibrating radionavigation systems. Analyze system radionavigation parameters against a GNSS reference, calculate the required station code delays and regional signal propagation corrections, and assess positioning performance.
 
 [![CI](https://github.com/murpiano/rns-trim/actions/workflows/ci.yml/badge.svg)](https://github.com/murpiano/rns-trim/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/badge/release-v0.1.0-blue)](https://github.com/murpiano/rns-trim/releases/tag/v0.1.0)
-
 [![License: MIT](https://img.shields.io/badge/license-MIT-informational)](LICENSE)
 
 [Download](https://github.com/murpiano/rns-trim/releases/tag/v0.1.0)&emsp;[Demo](https://murpiano.github.io/rns-trim/)
@@ -64,7 +63,7 @@ Use [RNS-Trim-Setup.exe](https://github.com/murpiano/rns-trim/releases/download/
 
 The installer is unsigned; Windows may show an unknown-publisher warning.
 
-Close the application before installation or updates. Installation creates desktop and Start menu shortcuts for the current user. On first launch, explore the synthetic Kattegat Demo scenario, including two emulated RNS receivers and a recorded track for analysis. The initial interface uses English, a light theme and WGS-84; language and theme can be changed in Settings.
+Close the application before installation or updates. Installation creates desktop and Start menu shortcuts for the current user. On first launch, explore the synthetic Kattegat Demo scenario, including two emulated RNS receivers and a recorded track for analysis. The initial interface uses English, a light theme and WGS-84; language and theme can be changed in Settings. The prefilled correction grid is available in the browser demo and current source; it is not included in the v0.1.0 installer.
 
 To remove the application, close it and delete `%LOCALAPPDATA%\Programs\RnsCalibration` and its shortcuts. Recordings and preferences remain in `%APPDATA%\Калибровка РНС`; remove that folder only if you also want to delete your data.
 
@@ -140,7 +139,6 @@ Local recordings and application data are kept outside the tracked source files.
 
 - This is an early release; the demo contains fictional measurements and is not for navigation.
 - The Windows installer is unsigned and may trigger an unknown-publisher warning.
-- Packaged testing was performed on Windows 11; Windows 10 has not been tested on a physical machine.
 
 ---
 
