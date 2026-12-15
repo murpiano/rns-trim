@@ -4,10 +4,12 @@
 
 ---
 
-RNS-Trim helps users compare GNSS and radio navigation measurements on Windows PCs. Record routes and tracks, inspect positioning errors, and calculate regional corrections using offline maps.
+RNS-Trim is a Windows desktop application for calibrating radionavigation systems. Compare receiver measurements against a GNSS reference, assess positioning performance, and calculate regional signal propagation corrections.
 
 [![CI](https://github.com/murpiano/rns-trim/actions/workflows/ci.yml/badge.svg)](https://github.com/murpiano/rns-trim/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/badge/release-v0.1.0-blue)](https://github.com/murpiano/rns-trim/releases/tag/v0.1.0)
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-informational)](LICENSE)
 
 [Download](https://github.com/murpiano/rns-trim/releases/tag/v0.1.0)&emsp;[Demo](https://murpiano.github.io/rns-trim/)
 
@@ -15,7 +17,16 @@ RNS-Trim helps users compare GNSS and radio navigation measurements on Windows P
 
 ## What you can do
 
-Configure serial inputs for one GNSS receiver and up to two RNS receivers, and compare their reported positions and lines of position. Create routes and record tracks, then inspect measurements and calculated differences in the analysis view. Configure RNS stations yourself, calculate the geometric factor and solve direct and inverse geodesic problems. Export track and analysis data to Excel-compatible files. An emulator can supply GNSS and RNS data for testing.
+The workspace follows the calibration workflow:
+
+- **Map** – display GNSS and RNS receiver positions, stations and baselines on offline maps; create waypoints and routes, record and replay tracks.
+- **Instruments** – compare one GNSS receiver and up to two RNS receivers: radionavigation parameters (lines of position), position scatter, offset distance and direction, and outliers relative to a configurable threshold.
+- **Geometric factor** – calculate station geometry and estimated positioning uncertainty at a selected point or dynamically at the vessel's current position.
+- **Geodesic problem** – calculate distance, bearing and north/east offsets between two positions; enter coordinates or select points on the map.
+- **Correction grid** – calculate regional radionavigation signal propagation corrections from reference-minus-receiver differences; inspect, edit, import, export and apply corrections by grid cell.
+- **Processing and analysis** – examine recorded measurements, line-of-position differences, coordinate offsets and summary statistics; highlight suspect values and export results to Excel-compatible files.
+
+Configure receiver inputs, station parameters, coordinate systems and emulation in **Settings**. The included Kattegat scenario provides synthetic receivers, a route, tracks and a correction grid for exploring the workflow without hardware.
 
 ### Try it in your browser
 
@@ -130,7 +141,6 @@ Local recordings and application data are kept outside the tracked source files.
 - This is an early release; the demo contains fictional measurements and is not for navigation.
 - The Windows installer is unsigned and may trigger an unknown-publisher warning.
 - Packaged testing was performed on Windows 11; Windows 10 has not been tested on a physical machine.
-- The project does not yet declare a license.
 
 ---
 
