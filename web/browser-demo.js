@@ -216,7 +216,7 @@
     const banner=document.createElement('div');banner.className='demo-banner';
     const description=document.createElement('span'),reset=document.createElement('button'),download=document.createElement('a');
     reset.type='button';reset.className='button secondary';reset.onclick=()=>location.reload();
-    download.href='https://github.com/murpiano/rns-trim/releases/tag/v0.1.0';download.target='_blank';download.rel='noopener';
+    download.href='https://github.com/murpiano/rns-trim/releases/tag/v0.2.0';download.target='_blank';download.rel='noopener';
     const update=()=>{description.textContent=language()?'Демо · Синтетический трек Каттегата. Изменения карты и запись — до перезагрузки.':'Demo · Synthetic Kattegat track. Map edits and recordings last until reload.';reset.textContent=language()?'Сбросить демо':'Reset demo';download.textContent=language()?'Скачать':'Download';};
     banner.append(description,reset,download);document.body.append(banner);update();
     new MutationObserver(update).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});

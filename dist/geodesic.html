@@ -4366,6 +4366,11 @@ function text(value){
  }
   if(!result){
    const replacements=[
+    [/^ЛП([12]) = (.*)$/,(_,n,value)=>`LOP${n} = ${value}`],
+    [/^(Текущий · )?(.*) · (\d+) кв\. · (.*) мкс$/,(_,active,name,count,delays)=>`${active?'Current · ':''}${name} · ${count} cells · ${delays} µs`],
+    [/^Границы СК-42: (.*)$/,(_,bounds)=>`SK-42 bounds: ${bounds}`],
+    [/^(.*) · (достоверные|расчётные \/ недостоверные) · Ctrl\+клик: открыть$/,(_,cell,kind)=>`${cell} · ${kind==='достоверные'?'reliable':'estimated / unreliable'} · Ctrl+click: open`],
+    [/^(Исходный выбранный файл поправок|Обработанные измерения сценария); квадрат (.*); наблюдений (\d+)\.([\s\S]*)$/,(_,kind,cell,count,rest)=>`${kind==='Исходный выбранный файл поправок'?'Selected correction table':'Processed scenario measurements'}; cell ${cell}; samples ${count}.${rest.replaceAll('мкс','µs').replaceAll('км','km')}`],
     [/^Геометрический фактор (.+)\. Ожидаемая СКП места (.+) метра\.$/,(_,factor,rms)=>`Geometric factor ${factor}. Expected position RMS ${rms} m.`],
     [/^При СКО каждой ЛП (.+) мкс и c = (.+) м\/мкс\. Локальная оценка\.$/,(_,sigma,speed)=>`For each LOP RMS ${sigma} µs and c = ${speed} m/µs. Local estimate.`],
     [/^Расстояние (.+) м\. Направление (.+)$/,(_,distance,bearing)=>`Distance ${distance} m. Bearing ${text(bearing)}`],
