@@ -29,7 +29,7 @@ project.mkdir(parents=True, exist_ok=True)
 for directory in ('web','calibration','vendor'):
     shutil.copytree(ROOT/directory,project/directory,dirs_exist_ok=True,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
 (project/'dist').mkdir(exist_ok=True);shutil.copy2(ROOT/'dist/geofactor.html',project/'dist/geofactor.html');shutil.copy2(ROOT/'dist/geodesic.html',project/'dist/geodesic.html')
-for name in ('requirements.txt',):shutil.copy2(ROOT/name,project/name)
+for name in ('requirements.txt','LICENSE'):shutil.copy2(ROOT/name,project/name)
 print('Windows app:',exe)
 print('Development sources:',source)
 print('Bundled fallback includes app + calculator + offline map; measurements stay in their existing storage.')

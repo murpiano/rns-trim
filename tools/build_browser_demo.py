@@ -82,6 +82,7 @@ def export_data():
 def build(output=ROOT / 'dist/browser-demo'):
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(ROOT / 'LICENSE', output / 'LICENSE')
     # Explicit public asset list, shared with the desktop gateway. Never copy data roots.
     source = (ROOT / 'desktop/gateway.cjs').read_text()
     assets = re.findall(r"'(/[^']*)':\['([^']+)'", source.split('function createGateway')[0])
