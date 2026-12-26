@@ -61,7 +61,8 @@ jobs:
             revision=$(curl --fail --silent --show-error --location \
               "${PAGE_URL}deployment-sha.txt?revision=$GITHUB_SHA" || true)
             if [ "$revision" = "$GITHUB_SHA" ]; then
-              curl --fail --silent --show-error --location "$PAGE_URL" | grep -q '<title>'
+              curl --fail --silent --show-error --location "$PAGE_URL" --output "$RUNNER_TEMP/published-page.html"
+              grep -q '<title>' "$RUNNER_TEMP/published-page.html"
               exit 0
             fi
             sleep 5
