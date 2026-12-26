@@ -7,10 +7,10 @@
 RNS-Trim is a Windows desktop application for calibrating radionavigation systems. Analyze system radionavigation parameters against a GNSS reference, calculate the required station code delays and regional signal propagation corrections, and assess positioning performance.
 
 [![CI](https://github.com/murpiano/rns-trim/actions/workflows/ci.yml/badge.svg)](https://github.com/murpiano/rns-trim/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/release-v0.2.0-blue)](https://github.com/murpiano/rns-trim/releases/tag/v0.2.0)
+[![Release](https://img.shields.io/github/v/release/murpiano/rns-trim)](https://github.com/murpiano/rns-trim/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-informational)](LICENSE)
 
-[Download](https://github.com/murpiano/rns-trim/releases/tag/v0.2.0)&emsp;[Demo](https://murpiano.github.io/rns-trim/)
+[Download](https://github.com/murpiano/rns-trim/releases/latest)&emsp;[Demo](https://murpiano.github.io/rns-trim/)
 
 [What you can do](#what-you-can-do)&emsp;[Install](#install)&emsp;[Requirements](#requirements)&emsp;[Rough edges](#rough-edges)
 
@@ -55,11 +55,11 @@ GitHub Pages serves the same interface and offline chart assets. The demo build 
 
 ## Install
 
-[Download](https://github.com/murpiano/rns-trim/releases/tag/v0.2.0)
+[Download](https://github.com/murpiano/rns-trim/releases/latest)
 
 ### For users
 
-Use [RNS-Trim-Setup.exe](https://github.com/murpiano/rns-trim/releases/download/v0.2.0/RNS-Trim-Setup.exe) on Windows 10 or 11 (x64). The same installer works online and offline; it includes the required runtimes and maps. Checksums are provided in [SHASUMS256.txt](https://github.com/murpiano/rns-trim/releases/download/v0.2.0/SHASUMS256.txt).
+Use [RNS-Trim-Setup.exe](https://github.com/murpiano/rns-trim/releases/latest/download/RNS-Trim-Setup.exe) on Windows 10 or 11 (x64). The same installer works online and offline; it includes the required runtimes and maps. Checksums are provided in [SHASUMS256.txt](https://github.com/murpiano/rns-trim/releases/latest/download/SHASUMS256.txt).
 
 The installer is unsigned; Windows may show an unknown-publisher warning.
 

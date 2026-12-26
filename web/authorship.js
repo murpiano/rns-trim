@@ -1,6 +1,5 @@
-
-  (function () {
-    // Timeline: face forward -> eyes light up -> right paw lands -> name tips.
+(function () {
+    // Timeline: face forward -> eyes light up -> right paw rises -> name tips.
     // After the intro, a pointer in the paw's reach triggers two swats/second.
     const EYES = [
       { track: '.mp-eye-track-l', cx: 39, cy: 57 },
@@ -8,8 +7,12 @@
     ];
     const IDLE_EYE_OFFSET = 2.4;
     const SWAT_PERIOD = 500;
+    const REACTION_FREEZE_MS = (2 + .55) * SWAT_PERIOD;
+    const REACTION_HOLD_MS = 1000;
+    const REACTION_EYE_SIZES = [9, 15, 22];
     const SHOULDER = { x: 28, y: 145 };
     const TUCKED = { x: 28, y: 193 };
+    const PAW_RISE_MS = 800;
     const GUARD = { x: -9, y: 113 };
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -43,6 +46,7 @@
       const name = sig.querySelector('.mp-signature__name');
       const contact = sig.querySelector('.mp-signature__contact');
       const glowEl = sig.querySelector('.mp-signature__glow');
+      const imprint = sig.querySelector('.mp-signature__imprint');
       const eyeSpecs = EYE_SPECS.map(function (e) {
         return { el: svg.querySelector(e.sel), x0: e.x0, y0: e.y0, x1: e.x1, y1: e.y1 };
       });
@@ -53,6 +57,9 @@
       let hunting = false;
       let pointer = null;
       let paw = { x: TUCKED.x, y: TUCKED.y };
+      let pawRiseStart = null;
+      let pawRiseFrom = { x: TUCKED.x, y: TUCKED.y };
+      let pawRisen = false;
       let planted = false;
       let nameAngle = 0;
       let nameVelocity = 0;
@@ -64,6 +71,7 @@
       let releaseStart = 0;
       let releaseFromGlow = 0;
       let releaseFromEye = 0;
+      let reaction = null;
 
       function schedule(fn, ms) {
         timers.push(window.setTimeout(fn, ms));
@@ -90,6 +98,7 @@
         return { x: mix(a.x, b.x, t), y: mix(a.y, b.y, t) };
       }
       function easeOut(t) { return 1 - Math.pow(1 - t, 3); }
+      function smoothstep(t) { return t * t * (3 - 2 * t); }
 
       function glowFrame(now) {
         if (reduceMotion.matches) return { glow: 0, eye: 0 };
@@ -125,10 +134,10 @@
 
       function applyGlow(now) {
         const frame = glowFrame(now);
-        if (glowEl) glowEl.style.opacity = frame.glow.toFixed(3);
+        if (glowEl) glowEl.style.opacity = reaction ? '1' : frame.glow.toFixed(3);
         eyeSpecs.forEach(function (spec) {
           if (!spec.el) return;
-          if (hunting) {
+          if (hunting || reaction) {
             spec.el.style.filter = '';
             return;
           }
@@ -147,7 +156,7 @@
       function updateEyes(clientX, clientY) {
         const point = toSvg(clientX, clientY);
         if (!point) return;
-        if (hunting) {
+        if (hunting || reaction) {
           // Move the TWO large red eyes together across the face instead of
           // rotating tiny pupils. Keep both eye discs inside the head.
           let ox = 20 * Math.tanh((point.x - 53) / 65);
@@ -178,16 +187,19 @@
         });
       }
 
-      function isInReach() {
-        if (!pointer || !hovering || reduceMotion.matches) return false;
+      function isPointInReach(point) {
         const rect = svg.getBoundingClientRect();
         const badge = sig.getBoundingClientRect();
         // Match the broad blue rectangle: from the end of the name through
         // the whole cat and the empty space on the badge's right edge.
-        return pointer.x >= Math.max(badge.left, rect.left - rect.width * .95) &&
-          pointer.x <= badge.right &&
-          pointer.y >= badge.top &&
-          pointer.y <= badge.bottom;
+        return point.x >= Math.max(badge.left, rect.left - rect.width * .95) &&
+          point.x <= badge.right &&
+          point.y >= badge.top &&
+          point.y <= badge.bottom;
+      }
+
+      function isInReach() {
+        return !!(pointer && hovering && !reduceMotion.matches && isPointInReach(pointer));
       }
 
       function setHunting(next) {
@@ -202,7 +214,7 @@
       }
 
       function checkReach() {
-        if (ready) setHunting(isInReach());
+        if (ready && !reaction) setHunting(isInReach());
       }
 
       function swatTarget() {
@@ -325,7 +337,7 @@
 
       function springName(dt) {
         const target = awake && planted &&
-          sig.classList.contains('mp-signature--lean') && !hunting ? 3.8 : 0;
+          sig.classList.contains('mp-signature--lean') && !hunting && !reaction ? 3.8 : 0;
         if (reduceMotion.matches) {
           nameAngle = target;
           nameVelocity = 0;
@@ -342,16 +354,65 @@
         name.style.transform = 'rotate(' + nameAngle.toFixed(3) + 'deg)';
       }
 
+      function renderReactionEyes(time) {
+        if (!reaction) return;
+        const elapsed = Math.max(0, Math.min(REACTION_FREEZE_MS, time - reaction.start));
+        const index = Math.min(2, Math.floor(elapsed / SWAT_PERIOD));
+        const phase = (elapsed - index * SWAT_PERIOD) / SWAT_PERIOD;
+        // Match Touch: each hit makes the eyes larger, and that size remains
+        // until the next hit. The third size holds through navigation.
+        const size = phase >= .49 ? REACTION_EYE_SIZES[index] :
+          (index ? REACTION_EYE_SIZES[index - 1] : 2);
+        eyeSpecs.forEach(function (spec, i) {
+          if (!spec.el) return;
+          const center = EYES[i];
+          spec.el.setAttribute('x', (center.cx - size / 2).toFixed(2));
+          spec.el.setAttribute('y', (center.cy - size / 2).toFixed(2));
+          spec.el.setAttribute('width', size.toFixed(2));
+          spec.el.setAttribute('height', size.toFixed(2));
+          spec.el.setAttribute('rx', (size / 2).toFixed(2));
+          spec.el.setAttribute('ry', (size / 2).toFixed(2));
+        });
+      }
+
       function animate(time) {
         const dt = lastFrame ? Math.min(50, Math.max(1, time - lastFrame)) : 16;
         lastFrame = time;
         applyGlow(time);
+        renderReactionEyes(time);
         const pawVisible = awake && sig.classList.contains('mp-signature--paw-visible');
         let goal = pawVisible ? (nameContact() || TUCKED) : TUCKED;
         let pawRotation = nameAngle;
         let strikeContact = null;
 
-        if (hunting) {
+        if (reaction) {
+          planted = false;
+          pawRisen = true;
+          if (reaction.near) {
+            const elapsed = Math.max(0, Math.min(REACTION_FREEZE_MS, time - reaction.start));
+            const index = Math.min(2, Math.floor(elapsed / SWAT_PERIOD));
+            const phase = (elapsed - index * SWAT_PERIOD) / SWAT_PERIOD;
+            const hit = reaction.hit;
+            const raised = { x: hit.x - 7, y: hit.y - 38 };
+            if (phase < .18) { goal = GUARD; pawRotation = -19; }
+            else if (phase < .36) {
+              goal = mixPoint(GUARD, raised, easeOut((phase - .18) / .18));
+              pawRotation = -24;
+            } else if (phase < .49) {
+              const t = Math.pow((phase - .36) / .13, 2);
+              goal = mixPoint(raised, hit, t); pawRotation = mix(-24, 18, t);
+            } else if (index === 2 || phase < .55) {
+              goal = hit; pawRotation = 18; strikeContact = hit;
+            } else if (phase < .77) {
+              const t = easeOut((phase - .55) / .22);
+              goal = mixPoint(hit, GUARD, t); pawRotation = mix(18, -19, t);
+            } else { goal = GUARD; pawRotation = -19; }
+          } else {
+            goal = TUCKED;
+            pawRotation = 0;
+          }
+        } else if (hunting) {
+          pawRisen = true;
           // A cat winds up beside its cheek, lifts its wrist above the toy,
           // then makes a short, sharp downward bat and retracts. 2 per second.
           const phase = ((time - swatStarted) % SWAT_PERIOD) / SWAT_PERIOD;
@@ -380,7 +441,7 @@
             pawRotation = -19;
           }
           planted = false;
-        } else if (pawVisible && goal) {
+        } else if (pawVisible && goal && pawRisen) {
           // The weight of the paw begins tilting the name only on contact.
           const gap = Math.hypot(goal.x - paw.x, goal.y - paw.y);
           if (gap < 2) planted = true;
@@ -388,9 +449,19 @@
           planted = false;
         }
 
-        const smoothing = Math.min(1, dt / (hunting ? 17 : 65));
-        paw.x += (goal.x - paw.x) * smoothing;
-        paw.y += (goal.y - paw.y) * smoothing;
+        if (pawVisible && !hunting && !pawRisen && !reduceMotion.matches) {
+          if (pawRiseStart === null) {
+            pawRiseStart = time;
+            pawRiseFrom = { x: paw.x, y: paw.y };
+          }
+          const progress = Math.min(1, (time - pawRiseStart) / PAW_RISE_MS);
+          paw = mixPoint(pawRiseFrom, goal, smoothstep(progress));
+          if (progress === 1) { pawRisen = true; planted = true; }
+        } else {
+          const smoothing = reduceMotion.matches ? 1 : Math.min(1, dt / (hunting || (reaction && reaction.near) ? 17 : 65));
+          paw.x += (goal.x - paw.x) * smoothing;
+          paw.y += (goal.y - paw.y) * smoothing;
+        }
         if (strikeContact) {
           // At impact the very tip of the silhouette touches the exact
           // cursor position, with no one-frame smoothing offset.
@@ -421,9 +492,12 @@
       }
 
       function begin() {
+        if (reaction) return;
         startGlow();
         if (awake) return;
         awake = true;
+        pawRiseStart = null;
+        pawRisen = reduceMotion.matches;
         sig.classList.add('mp-signature--awake');
         if (!frameId) {
           lastFrame = 0;
@@ -438,13 +512,16 @@
         schedule(function () { sig.classList.add('mp-signature--eyes-on'); }, 680);
         schedule(function () { sig.classList.add('mp-signature--paw-visible'); }, 1030);
         schedule(function () { sig.classList.add('mp-signature--lean'); }, 1370);
-        schedule(function () { ready = true; checkReach(); }, 1590);
+        schedule(function () { ready = true; checkReach(); }, 1900);
       }
 
       function stop() {
+        if (reaction) return;
         releaseGlow();
         if (!awake) return;
         awake = false;
+        pawRiseStart = null;
+        pawRisen = false;
         ready = false;
         hunting = false;
         pointer = null;
@@ -457,20 +534,59 @@
         // Do not cancel the frame: the name must finish wobbling after exit.
       }
 
+      function activate(clientX, clientY, showImprint) {
+        if (reaction) return;
+        const badge = sig.getBoundingClientRect();
+        const point = { x: clientX, y: clientY };
+        const near = isPointInReach(point);
+        const hit = toSvg(clientX, clientY) || GUARD;
+        const x = Math.max(0, Math.min(sig.offsetWidth - 1,
+          (clientX - badge.left) * sig.offsetWidth / badge.width));
+        const y = Math.max(0, Math.min(sig.offsetHeight - 1,
+          (clientY - badge.top) * sig.offsetHeight / badge.height));
+
+        timers.forEach(function (id) { window.clearTimeout(id); });
+        timers.length = 0;
+        hunting = false;
+        ready = false;
+        awake = true;
+        planted = false;
+        pawRisen = true;
+        sig.classList.remove('mp-signature--hunt', 'mp-signature--lean');
+        sig.classList.add('mp-signature--awake', 'mp-signature--eyes-on',
+          'mp-signature--paw-visible', 'mp-signature--reacting');
+        sig.classList.toggle('mp-signature--reacting-near', near);
+        if (imprint) {
+          imprint.style.setProperty('--imprint-x', (x - 8.3).toFixed(1) + 'px');
+          imprint.style.setProperty('--imprint-y', (y - 1.3).toFixed(1) + 'px');
+        }
+        sig.classList.toggle('mp-signature--imprinted', showImprint);
+        reaction = { near: near, hit: hit, start: performance.now() };
+        updateEyes(clientX, clientY);
+        if (!frameId) {
+          lastFrame = 0;
+          frameId = window.requestAnimationFrame(animate);
+        }
+        schedule(function () {
+          window.location.assign(sig.href);
+        }, REACTION_FREEZE_MS + REACTION_HOLD_MS);
+      }
+
       zone.addEventListener('pointerenter', function (ev) {
-        if (ev.pointerType === 'touch') return;
+        if (ev.pointerType === 'touch' || reaction) return;
         hovering = true;
         pointer = { x: ev.clientX, y: ev.clientY };
         begin();
         updateEyes(ev.clientX, ev.clientY);
       });
       zone.addEventListener('pointermove', function (ev) {
-        if (ev.pointerType === 'touch') return;
+        if (ev.pointerType === 'touch' || reaction) return;
         pointer = { x: ev.clientX, y: ev.clientY };
         updateEyes(ev.clientX, ev.clientY);
         checkReach();
       });
       zone.addEventListener('pointerleave', function () {
+        if (reaction) return;
         hovering = false;
         pointer = null;
         setHunting(false);
@@ -481,6 +597,23 @@
       sig.addEventListener('focus', begin);
       sig.addEventListener('blur', function () {
         if (!hovering) stop();
+      });
+      sig.addEventListener('click', function (ev) {
+        if (reaction) { ev.preventDefault(); return; }
+        if (reduceMotion.matches || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        const badge = sig.getBoundingClientRect();
+        activate(ev.detail === 0 ? badge.left + badge.width / 2 : ev.clientX,
+          ev.detail === 0 ? badge.top + badge.height / 2 : ev.clientY,
+          ev.detail !== 0);
+      });
+      sig.addEventListener('keydown', function (ev) {
+        if (ev.key !== ' ') return;
+        ev.preventDefault();
+        if (reduceMotion.matches) { window.location.assign(sig.href); return; }
+        const badge = sig.getBoundingClientRect();
+        activate(badge.left + badge.width / 2, badge.top + badge.height / 2, false);
       });
     });
   })();
