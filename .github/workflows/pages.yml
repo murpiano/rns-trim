@@ -26,6 +26,7 @@ jobs:
       - run: node --test tests/browser-demo.test.cjs
         env:
           RNS_DEMO_DIR: dist/browser-demo
+      - run: printf '%s' "$GITHUB_SHA" > dist/browser-demo/deployment-sha.txt
       - uses: actions/upload-pages-artifact@v5
         if: github.ref == 'refs/heads/main'
         with:
@@ -37,9 +38,48 @@ jobs:
     permissions:
       pages: write
       id-token: write
+    outputs:
+      page_url: ${{ steps.deployment.outputs.page_url }}
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/deploy-pages@v5
         id: deployment
+  cleanup:
+    needs: deploy
+    runs-on: ubuntu-latest
+    permissions:
+      deployments: write
+    steps:
+      - name: Verify published revision
+        env:
+          PAGE_URL: ${{ needs.deploy.outputs.page_url }}
+        run: |
+          set -euo pipefail
+          for attempt in {1..12}; do
+            revision=$(curl --fail --silent --show-error --location \
+              "${PAGE_URL}deployment-sha.txt?revision=$GITHUB_SHA" || true)
+            if [ "$revision" = "$GITHUB_SHA" ]; then
+              curl --fail --silent --show-error --location "$PAGE_URL" | grep -q '<title>'
+              exit 0
+            fi
+            sleep 5
+          done
+          echo 'Published revision did not match; retaining deployments.' >&2
+          exit 1
+      - name: Retain only the current Pages deployment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          endpoint="repos/${{ github.repository }}/deployments"
+          deployments=$(gh api -X GET --paginate --slurp "$endpoint?environment=github-pages&per_page=100" | jq 'add')
+          current=$(jq -r '[.[] | select(.sha == env.GITHUB_SHA)] | first | .id // empty' <<< "$deployments")
+          [ -n "$current" ] || { echo 'Current deployment not found.' >&2; exit 1; }
+          state=$(gh api -X GET "$endpoint/$current/statuses" --jq '.[0].state')
+          [ "$state" = success ] || { echo 'Current deployment is not successful.' >&2; exit 1; }
+          for id in $(jq -r --arg current "$current" '.[] | select((.id | tostring) != $current) | .id' <<< "$deployments"); do
+            gh api -X POST "$endpoint/$id/statuses" -f state=inactive
+            gh api -X DELETE "$endpoint/$id"
+          done
