@@ -1,75 +1,77 @@
 <h1><img src="resources/logo/rns-trim-logo.png" width="48" valign="middle" alt=""> RNS-Trim</h1>
 
-<img src="resources/screenshots/map-demo.png" width="100%" alt="RNS-Trim map with three synthetic receiver streams, active track recording, a vessel, route points and the Kattegat station triangle">
+Русский&emsp;[English](README.en.md)
+
+<img src="resources/screenshots/map-demo-ru.png" width="100%" alt="Карта RNS-Trim: три синтетических потока приёмников, запись трека, судно, точки маршрута и треугольник станций Каттегат">
 
 ---
 
-RNS-Trim is a Windows desktop application for calibrating radionavigation systems. Analyze system radionavigation parameters against a GNSS reference, calculate the required station code delays and regional signal propagation corrections, and assess positioning performance.
+RNS-Trim – приложение для Windows для калибровки радионавигационных систем. Оно позволяет сравнивать радионавигационные параметры с эталоном ГНСС, рассчитывать задержки кодов станций и региональные поправки распространения сигнала, оценивать точность определения положения.
 
 [![CI](https://github.com/murpiano/rns-trim/actions/workflows/ci.yml/badge.svg)](https://github.com/murpiano/rns-trim/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/murpiano/rns-trim)](https://github.com/murpiano/rns-trim/releases/latest)
-[![License: MIT](https://img.shields.io/badge/license-MIT-informational)](LICENSE)
+[![Релиз](https://img.shields.io/github/v/release/murpiano/rns-trim)](https://github.com/murpiano/rns-trim/releases/latest)
+[![Лицензия: MIT](https://img.shields.io/badge/license-MIT-informational)](LICENSE)
 
-[Download](https://github.com/murpiano/rns-trim/releases/latest)&emsp;[Demo](https://murpiano.github.io/rns-trim/)
+[Скачать](https://github.com/murpiano/rns-trim/releases/latest)&emsp;[Демонстрация](https://murpiano.github.io/rns-trim/)
 
-[What you can do](#what-you-can-do)&emsp;[Install](#install)&emsp;[Requirements](#requirements)&emsp;[Rough edges](#rough-edges)
+[Возможности](#возможности)&emsp;[Установка](#установка)&emsp;[Требования](#требования)&emsp;[Ограничения](#ограничения)
 
-## What you can do
+## Возможности
 
-The workspace follows the calibration workflow:
+Рабочее пространство организовано по этапам калибровки:
 
-- **Map** – display GNSS and RNS receiver positions, stations and baselines on offline maps; create waypoints and routes, record and replay tracks.
-- **Instruments** – compare one GNSS receiver and up to two RNS receivers: radionavigation parameters (lines of position), position scatter, offset distance and direction, and outliers relative to a configurable threshold.
-- **Geometric factor** – calculate station geometry and estimated positioning uncertainty at a selected point or dynamically at the vessel's current position.
-- **Geodesic problem** – calculate distance, bearing and north/east offsets between two positions; enter coordinates or select points on the map.
-- **Correction grid** – calculate regional radionavigation signal propagation corrections from reference-minus-receiver differences; inspect, edit, import, export and apply corrections by grid cell.
-- **Processing and analysis** – examine recorded measurements, line-of-position differences, coordinate offsets and summary statistics; highlight suspect values and export results to Excel-compatible files.
+- **Карта** – отображение положений приёмников ГНСС и РНС, станций и базовых линий на офлайн-картах; создание точек и маршрутов, запись и воспроизведение треков.
+- **Приборы** – сравнение одного приёмника ГНСС и до двух приёмников РНС: радионавигационные параметры (линии положения), разброс координат, величина и направление смещения, выбросы относительно заданного порога.
+- **Геометрический фактор** – расчёт геометрии станций и ожидаемой неопределённости положения в выбранной точке или в текущем положении судна.
+- **Геодезическая задача** – расчёт расстояния, азимута и смещений по северу и востоку между двумя позициями; ввод координат или выбор точек на карте.
+- **Сетка поправок** – расчёт региональных поправок распространения радионавигационного сигнала по разности «эталон минус приёмник»; просмотр, редактирование, импорт, экспорт и применение по ячейкам сетки.
+- **Обработка и анализ** – изучение записанных измерений, разностей линий положения, смещений координат и сводной статистики; выделение подозрительных значений и экспорт в файлы, совместимые с Excel.
 
-Configure receiver inputs, station parameters, coordinate systems and emulation in **Settings**. The included Kattegat scenario provides synthetic receivers, a route, tracks and a correction grid for exploring the workflow without hardware.
+В **Настройках** задаются источники данных приёмников, параметры станций, системы координат и эмуляция. Встроенный сценарий Каттегат содержит синтетические приёмники, маршрут, треки и сетку поправок для знакомства с приложением без оборудования.
 
-### Try it in your browser
+### Попробовать в браузере
 
-Open the [Demo](https://murpiano.github.io/rns-trim/). It starts on the map with a vessel following the Kattegat route, three synthetic receiver streams and a recording in progress.
+Откройте [демонстрацию](https://murpiano.github.io/rns-trim/). На карте судно следует по маршруту Каттегат, поступают три синтетических потока приёмников и идёт запись.
 
-1. Zoom or pan the map. Use **Layers** to show receiver tracks, route points and station baselines.
-2. Open **Instruments** to compare GNSS with either RNS receiver. Pause, resume or stop the sample run using the controls on the map.
-3. Open **Processing and analysis**, select **Kattegat Demo Track** or the current browser recording, and inspect position errors and line-of-position differences.
-4. Open **Correction grid** to inspect synthetic regional corrections along the route. Ctrl-click a populated cell to inspect its two line-of-position corrections. These are averages from the demo track, not survey results.
-5. Try **Geometric factor** and **Geodesic problem**, including picking coordinates on the map. **Settings** offers English/Russian and light/dark themes.
+1. Меняйте масштаб и перемещайте карту. В разделе **Слои** включайте треки приёмников, точки маршрута и базовые линии станций.
+2. Откройте **Приборы**, чтобы сравнить ГНСС с одним из приёмников РНС. Приостанавливайте, продолжайте или останавливайте демонстрацию кнопками на карте.
+3. В разделе **Обработка и анализ** выберите **Kattegat Demo Track** или текущую браузерную запись, изучите ошибки положения и разности линий положения.
+4. Откройте **Сетку поправок** для просмотра синтетических региональных поправок вдоль маршрута. Ctrl-клик по заполненной ячейке показывает поправки двух линий положения. Это средние по демонстрационному треку, а не результаты съёмки.
+5. Попробуйте **Геометрический фактор** и **Геодезическую задачу**, в том числе выбор координат на карте. В **Настройках** доступны русский и английский языки, светлая и тёмная темы.
 
-The browser demo replays a fixed synthetic dataset; it does not connect to physical receivers or run an arbitrary edited route. Map edits and browser recordings are temporary: **Reset demo** reloads the example. For serial acquisition, custom scenarios, station changes and correction-table editing, use the desktop application.
+Браузерная демонстрация воспроизводит фиксированный синтетический набор данных. Она не подключается к физическим приёмникам и не выполняет произвольно отредактированный маршрут. Изменения карты и браузерные записи временные: сброс демонстрации загружает исходный пример. Для приёма данных по последовательному порту, собственных сценариев, изменения станций и редактирования таблицы поправок используйте настольное приложение.
 
-## How it works
+## Как это работает
 
-### Measurement and analysis
+### Измерения и анализ
 
-`calibration/server.py` connects acquisition, recording and analysis. The Python backend reads instrument data and keeps recordings and scenario data locally. The analysis view calculates reference lines of position, differences and position offsets from recorded measurements. Coordinate system settings control conversions and display.
+`calibration/server.py` объединяет приём данных, запись и анализ. Python-backend читает данные приборов и хранит записи и сценарии локально. Раздел анализа рассчитывает эталонные линии положения, разности и смещения координат по записанным измерениям. Настройки системы координат определяют преобразования и отображение.
 
-### Maps and desktop window
+### Карты и окно приложения
 
-`web/map.js` owns the navigation map; `desktop/gateway.cjs` connects the window to local assets and services. The interface displays routes, tracks, station geometry and current receiver positions on offline maps. The Windows desktop shell uses Electron and starts the local backend. The geometric factor and geodesic pages also have self-contained builds in `dist/`.
+`web/map.js` отвечает за навигационную карту, `desktop/gateway.cjs` соединяет окно с локальными ресурсами и сервисами. Интерфейс показывает маршруты, треки, геометрию станций и текущие положения приёмников на офлайн-картах. Оболочка Windows использует Electron и запускает локальный backend. Для геометрического фактора и геодезической задачи также есть самостоятельные сборки в `dist/`.
 
-### Browser demo
+### Браузерная демонстрация
 
-GitHub Pages serves the same interface and offline chart assets. The demo build creates its dataset from `calibration/demo.py` in a temporary directory. Recorded sample analysis is calculated by the Python backend during the build; the browser selects the requested rows and calculates recording summaries. The standalone geometric factor and geodesic calculators run in the browser. The correction grid groups the synthetic track by cell and averages its reference-minus-receiver differences. No voyage archives or local measurement folders are included.
+GitHub Pages предоставляет тот же интерфейс и офлайн-карты. Сборка создаёт набор данных из `calibration/demo.py` во временной папке. Анализ примера записи рассчитывает Python-backend при сборке; браузер выбирает нужные строки и рассчитывает сводные показатели записи. Самостоятельные калькуляторы геометрического фактора и геодезической задачи работают в браузере. Сетка поправок группирует синтетический трек по ячейкам и усредняет разности «эталон минус приёмник». Архивы рейсов и локальные папки измерений в демонстрацию не включаются.
 
-## Install
+## Установка
 
-[Download](https://github.com/murpiano/rns-trim/releases/latest)
+[Скачать](https://github.com/murpiano/rns-trim/releases/latest)
 
-### For users
+### Для пользователей
 
-Use [RNS-Trim-Setup.exe](https://github.com/murpiano/rns-trim/releases/latest/download/RNS-Trim-Setup.exe) on Windows 10 or 11 (x64). The same installer works online and offline; it includes the required runtimes and maps. Checksums are provided in [SHASUMS256.txt](https://github.com/murpiano/rns-trim/releases/latest/download/SHASUMS256.txt).
+Используйте [RNS-Trim-Setup.exe](https://github.com/murpiano/rns-trim/releases/latest/download/RNS-Trim-Setup.exe) для Windows 10 или 11 (x64). Один установщик подходит для установки с интернетом и без него: необходимые среды выполнения и карты включены. Контрольные суммы доступны в [SHASUMS256.txt](https://github.com/murpiano/rns-trim/releases/latest/download/SHASUMS256.txt).
 
-The installer is unsigned; Windows may show an unknown-publisher warning.
+Установщик не подписан; Windows может показать предупреждение о неизвестном издателе.
 
-Close the application before installation or updates. Installation creates desktop and Start menu shortcuts for the current user. On first launch, explore the synthetic Kattegat Demo scenario, including two emulated RNS receivers, a route, a recorded track for analysis and a prefilled correction grid. The initial interface uses English, a light theme and WGS-84; language and theme can be changed in Settings.
+Закройте приложение перед установкой или обновлением. Установщик создаёт ярлыки на рабочем столе и в меню «Пуск» текущего пользователя. При первом запуске изучите синтетический сценарий Kattegat Demo: два эмулируемых приёмника РНС, маршрут, записанный трек для анализа и заполненную сетку поправок. По умолчанию используются английский язык, светлая тема и WGS-84; язык и тему можно изменить в настройках.
 
-To remove the application, close it and delete `%LOCALAPPDATA%\Programs\RnsCalibration` and its shortcuts. Recordings and preferences remain in `%APPDATA%\Калибровка РНС`; remove that folder only if you also want to delete your data.
+Для удаления закройте приложение и удалите `%LOCALAPPDATA%\Programs\RnsCalibration` и его ярлыки. Записи и настройки останутся в `%APPDATA%\Калибровка РНС`; удаляйте эту папку только если хотите удалить и свои данные.
 
-### For developers
+### Для разработчиков
 
-For the browser-based development mode, use Python 3.11 or newer and Node.js for the JavaScript checks:
+Для разработки с браузерным интерфейсом нужны Python 3.11 или новее и Node.js для проверок JavaScript:
 
 ```bash
 git clone https://github.com/murpiano/rns-trim.git
@@ -80,26 +82,26 @@ python -m pip install -r requirements.txt
 python -m calibration.server --open
 ```
 
-The server binds to `127.0.0.1:8765` by default. Use `--port 8780` to choose another port, or omit `--open` to open the address yourself. Windows packaging uses the scripts in `tools/build_desktop.py` and `tools/build_installer.py` from WSL with Windows .NET Framework available. The runtime builder expects downloaded Electron and embedded Python archives and dependency wheels in `/tmp/calibration-desktop-downloads`; the installer is written to `dist/RNS-Trim-Setup.exe`.
+Сервер по умолчанию слушает `127.0.0.1:8765`. Параметр `--port 8780` задаёт другой порт; без `--open` адрес можно открыть самостоятельно. Сборка Windows использует `tools/build_desktop.py` и `tools/build_installer.py` из WSL при доступном Windows .NET Framework. Сборщик ожидает скачанные архивы Electron и встраиваемого Python, а также wheels зависимостей в `/tmp/calibration-desktop-downloads`; установщик сохраняется в `dist/RNS-Trim-Setup.exe`.
 
-## System access
+## Доступ к системе
 
-| What it touches | Why |
+| К чему обращается | Зачем |
 |---|---|
-| Configured serial ports | Read GNSS and RNS receiver measurements while acquisition is enabled. |
-| Local application data | Store scenarios, tracks, preferences and runtime logs. |
-| Files selected by the user | Import and export routes, station configurations and analysis results. |
-| Browser storage (demo) | Keep interface preferences on this device; scenario edits stay in the current page. |
-| Loopback network | Connect the desktop interface to its local measurement service. |
-| Desktop and Start menu | Create application shortcuts during installation. |
+| Настроенные последовательные порты | Получает измерения приёмников ГНСС и РНС, пока приём данных включён. |
+| Локальные данные приложения | Хранит сценарии, треки, настройки и журналы работы. |
+| Выбранные пользователем файлы | Импортирует и экспортирует маршруты, конфигурации станций и результаты анализа. |
+| Хранилище браузера в демонстрации | Сохраняет настройки интерфейса на устройстве; изменения сценария остаются в текущей странице. |
+| Локальная сеть loopback | Соединяет интерфейс с локальным сервисом измерений. |
+| Рабочий стол и меню «Пуск» | Создаёт ярлыки при установке. |
 
-## Requirements
+## Требования
 
-Windows 10 or 11, x64, for the packaged application. Real receivers may require the appropriate USB or serial drivers. The included synthetic demo requires no receiver hardware.
+Для готового приложения – Windows 10 или 11, x64. Для реальных приёмников могут потребоваться драйверы USB или последовательного порта. Синтетическая демонстрация работает без оборудования.
 
-## Testing
+## Проверки
 
-To run the Python and interface tests:
+Тесты Python и интерфейса:
 
 ```bash
 python -m pip install pytest
@@ -107,7 +109,7 @@ python -m unittest discover -s tests -p 'test_*.py'
 node --test tests/*.test.cjs
 ```
 
-To build and test the browser demo locally:
+Локальная сборка и проверка браузерной демонстрации:
 
 ```sh
 python tools/build_geofactor.py
@@ -116,29 +118,29 @@ node --test tests/browser-demo.test.cjs
 python -m http.server 8080 --directory dist
 ```
 
-Open `http://localhost:8080/browser-demo/`. The `Browser demo` workflow builds and checks pull requests, then publishes `main` to GitHub Pages.
+Откройте `http://localhost:8080/browser-demo/`. Процесс `Browser demo` собирает и проверяет pull request, затем публикует `main` в GitHub Pages.
 
-The Kysaro workflow in `.github/workflows/kysaro.yml` checks commit and pull request messages; it does not run the application test suite.
+Процесс Kysaro в `.github/workflows/kysaro.yml` проверяет сообщения коммитов и pull request, но не запускает тесты приложения.
 
-## Where things live
+## Структура проекта
 
 ```text
-calibration/   Measurement, serial transport, recording and analysis backend
-web/           Main application interface and map
-geofactor/     Geometric factor and geodesic pages
-dist/          Self-contained calculators and generated browser-demo build
-desktop/       Electron shell and Windows installer sources
-vendor/        Bundled map dependencies
-tests/         Automated checks
-tools/         Build and diagnostic scripts
+calibration/   Backend измерений, последовательного обмена, записи и анализа
+web/           Основной интерфейс и карта
+geofactor/     Страницы геометрического фактора и геодезической задачи
+dist/          Самостоятельные калькуляторы и сборка браузерной демонстрации
+desktop/       Оболочка Electron и исходники установщика Windows
+vendor/        Включённые в проект картографические зависимости
+tests/         Автоматические проверки
+tools/         Скрипты сборки и диагностики
 ```
 
-Local recordings and application data are kept outside the tracked source files. `data/`, `raw/`, generated installers and local environments are excluded by `.gitignore`.
+Локальные записи и данные приложения хранятся вне отслеживаемых исходников. `data/`, `raw/`, сгенерированные установщики и локальные окружения исключены через `.gitignore`.
 
-## Rough edges
+## Ограничения
 
-- This is an early release; the demo contains fictional measurements and is not for navigation.
-- The Windows installer is unsigned and may trigger an unknown-publisher warning.
+- Это ранняя версия. Демонстрация содержит вымышленные измерения и не предназначена для навигации.
+- Установщик Windows не подписан и может вызывать предупреждение о неизвестном издателе.
 
 ---
 
