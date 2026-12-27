@@ -14,7 +14,7 @@ RNS-Trim is a Windows desktop application for calibrating radionavigation system
 
 [Download](https://github.com/murpiano/rns-trim/releases/latest)&emsp;[Demo](https://murpiano.github.io/rns-trim/)
 
-[What you can do](#what-you-can-do)&emsp;[Install](#install)&emsp;[Requirements](#requirements)&emsp;[Rough edges](#rough-edges)
+[What you can do](#what-you-can-do)&emsp;[Install](#install)&emsp;[Requirements](#requirements)
 
 ## What you can do
 
@@ -136,11 +136,6 @@ tools/         Build and diagnostic scripts
 ```
 
 Local recordings and application data are kept outside the tracked source files. `data/`, `raw/`, generated installers and local environments are excluded by `.gitignore`.
-
-## Rough edges
-
-- This is an early release; the demo contains fictional measurements and is not for navigation.
-- The Windows installer is unsigned and may trigger an unknown-publisher warning.
 
 ---
 
